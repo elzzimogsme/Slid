@@ -1,0 +1,40 @@
+{
+  "name": "slid",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "tsc --noEmit",
+    "test": "vitest run tests/unit",
+    "test:integration": "firebase emulators:exec --only auth,firestore,storage --project demo-slid \"vitest run tests/integration\"",
+    "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-slid",
+    "seed": "node --experimental-strip-types scripts/seed.ts",
+    "set-admin": "node --experimental-strip-types scripts/set-admin.ts"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "framer-motion": "^15.0.3",
+    "lucide-react": "^1.93.0",
+    "next": "^16.5.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "firebase-tools": "^15.40.0",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
