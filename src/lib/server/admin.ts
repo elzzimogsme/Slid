@@ -43,8 +43,17 @@ function init(): App {
 
 export function adminDb(): Firestore {
   if (db) return db;
+  // Cache on globalThis: in development, hot reloads re-evaluate this module while the Admin app (and its
+  // already-configured Firestore instance) survive, and settings() may only be called once per instance.
+  const g = globalThis as unknown as { __slidDb?: Firestore };
+  if (g.__slidDb) return (db = g.__slidDb);
   db = getFirestore(init());
-  db.settings({ ignoreUndefinedProperties: true });
+  try {
+    db.settings({ ignoreUndefinedProperties: true });
+  } catch {
+    /* already configured by an earlier module instance */
+  }
+  g.__slidDb = db;
   return db;
 }
 export const adminAuth = () => getAuth(init());

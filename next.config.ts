@@ -9,6 +9,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  agentRules: false,
   serverExternalPackages: ['firebase-admin'],
   images: { formats: ['image/avif', 'image/webp'] },
   async headers() {

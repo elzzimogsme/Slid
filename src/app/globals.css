@@ -1,0 +1,116 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #111820;
+  --color-ink-2: #161f29;
+  --color-card: #1d2935;
+  --color-card-2: #22303d;
+  --color-line: #2d3a47;
+  --color-line-2: #3a4a59;
+  --color-muted: #8b98a5;
+  --color-soft: #c5ced6;
+  --color-lime: #b7f532;
+  --color-lime-dim: #9bd626;
+  --color-sky: #4c9bff;
+  --color-sky-dim: #3a86e8;
+  --color-danger: #ff5a6a;
+  --color-warn: #f5b83d;
+
+  --color-r-common: #8b98a5;
+  --color-r-uncommon: #4fd1a5;
+  --color-r-rare: #4c9bff;
+  --color-r-epic: #a855f7;
+  --color-r-legendary: #f5b83d;
+  --color-r-mythic: #ff4d6d;
+  --color-r-ultra: #5ef0ff;
+
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-pulse-ring: pulse-ring 2s ease-out infinite;
+}
+
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-10px) rotate(1deg); }
+}
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(183, 245, 50, 0.45); }
+  100% { box-shadow: 0 0 0 10px rgba(183, 245, 50, 0); }
+}
+@keyframes prism {
+  0% { filter: hue-rotate(0deg); }
+  100% { filter: hue-rotate(360deg); }
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html, body {
+  background: var(--color-ink);
+  color: #fff;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle slid watermark background — low opacity, large spacing, slightly rotated so it never reads as a grid. */
+.slid-bg {
+  background-color: var(--color-ink);
+  background-image:
+    radial-gradient(1200px 600px at 80% -10%, rgba(76, 155, 255, 0.07), transparent 60%),
+    radial-gradient(900px 500px at -10% 30%, rgba(183, 245, 50, 0.035), transparent 60%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='340' height='260' viewBox='0 0 340 260'%3E%3Cg fill='%23ffffff' fill-opacity='0.022' font-family='Arial Black,Arial,sans-serif' font-weight='900' font-size='30' transform='rotate(-18 170 130)'%3E%3Ctext x='20' y='90'%3Eslid%3C/text%3E%3Ctext x='190' y='210'%3Eslid%3C/text%3E%3C/g%3E%3C/svg%3E");
+  background-attachment: fixed, fixed, scroll;
+}
+
+::selection { background: rgba(183, 245, 50, 0.35); }
+
+* { scrollbar-width: thin; scrollbar-color: #2d3a47 transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: #2d3a47; border-radius: 8px; }
+
+.skeleton {
+  background: linear-gradient(90deg, #1d2935 0px, #26364a 80px, #1d2935 160px);
+  background-size: 800px 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Rarity frames used by collectible cards */
+.rarity-frame { --rc: #8b98a5; --rg: rgba(139, 152, 165, 0.25); }
+.rarity-frame[data-rarity='uncommon'] { --rc: #4fd1a5; --rg: rgba(79, 209, 165, 0.3); }
+.rarity-frame[data-rarity='rare'] { --rc: #4c9bff; --rg: rgba(76, 155, 255, 0.35); }
+.rarity-frame[data-rarity='epic'] { --rc: #a855f7; --rg: rgba(168, 85, 247, 0.4); }
+.rarity-frame[data-rarity='legendary'] { --rc: #f5b83d; --rg: rgba(245, 184, 61, 0.4); }
+.rarity-frame[data-rarity='mythic'] { --rc: #ff4d6d; --rg: rgba(255, 77, 109, 0.45); }
+.rarity-frame[data-rarity='ultra'] { --rc: #5ef0ff; --rg: rgba(94, 240, 255, 0.5); }
+
+.rarity-glow {
+  background: radial-gradient(70% 60% at 50% 45%, var(--rg), transparent 70%);
+}
+.rarity-ultra-ring {
+  background: conic-gradient(from 0deg, #5ef0ff, #a855f7, #ff4d6d, #f5b83d, #5ef0ff);
+  animation: prism 6s linear infinite;
+}
+
+.text-balance { text-wrap: balance; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
