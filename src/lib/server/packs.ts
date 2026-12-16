@@ -101,10 +101,10 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
       const top = reached[reached.length - 1];
       actor.milestones[packId] = top;
       actor.event('collection_milestone', reached.length);
-      actor.notify({ type: 'milestone', title: `${pack.collection}: ${top}%`, body: `You have discovered ${found} of ${pack.items.length} collectibles.`, link: '/collections' });
+      actor.notify({ type: 'milestone', title: `${pack.collection}: ${top}%`, body: `You have discovered ${found} of ${pack.items.length} collectibles.`, link: '/inventory?tab=collections' });
       if (top === 100) {
         actor.stat('collectionsCompleted');
-        actor.post({ type: 'collection', text: `completed the ${pack.collection}`, link: '/collections' });
+        actor.post({ type: 'collection', text: `completed the ${pack.collection}`, link: '/inventory?tab=collections' });
       }
     }
 

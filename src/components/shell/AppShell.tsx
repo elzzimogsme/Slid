@@ -255,6 +255,8 @@ function Footer() {
     ['Trading Rules', '/legal/trading-rules'],
     ['Fairness & Odds', '/legal/fairness'],
     ['Account Security', '/legal/account-security'],
+    ['FAQ', '/faq'],
+    ['About', '/about'],
     ['Support', '/support'],
   ];
   return (

@@ -57,6 +57,10 @@ function Inventory() {
       .catch(() => setCols([]));
   }, []);
   useEffect(load, [load]);
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'collections' || t === 'favorites') setTab(t);
+  }, []);
 
   const packs = useMemo(() => Array.from(new Map((items ?? []).map((i) => [i.packId, i.packName])).entries()), [items]);
   const filtered = useMemo(() => {

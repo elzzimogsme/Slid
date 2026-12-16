@@ -13,9 +13,8 @@ import { dayKey } from '@/lib/time';
 import { reputationBadge, reputationPoints } from '@/lib/progression';
 
 const db = () => adminDb();
-export const MARKET_FEE_PCT = 5; // coin sink, shown in the UI
-export const MAX_PRICE = 1_000_000;
-export const MAX_ACTIVE_LISTINGS = 25;
+import { MARKET_FEE_PCT, MAX_ACTIVE_LISTINGS, MAX_PRICE } from '@/lib/limits';
+export { MARKET_FEE_PCT, MAX_ACTIVE_LISTINGS, MAX_PRICE };
 
 function cleanTags(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
@@ -91,7 +90,7 @@ export async function createListing(
     tx.update(invRef, { lock: { type: 'listing', id: ref.id } });
     actor.event('create_listing');
     actor.addXp(XP.listingCreated);
-    actor.post({ type: 'listing', text: `listed ${x.name}`, image: x.image, rarity: x.rarity, link: `/marketplace/${ref.id}` });
+    actor.post({ type: 'listing', text: `listed ${x.name}`, image: x.image, rarity: x.rarity, link: `/market/listing/${ref.id}` });
     actor.commit(tx);
     const res = { id: ref.id };
     idem.save(res);
@@ -112,7 +111,7 @@ async function notifyWishlisters(sellerUid: string, listingId: string) {
       .map((d) => d.data().uid as string)
       .filter((u) => u !== sellerUid)
       .map((u) =>
-        notifyUser(u, { type: 'wishlist', title: 'Wishlist item listed', body: `${x.item.name} was just listed for ${x.price.toLocaleString()} coins.`, link: `/marketplace/${listingId}`, image: x.item.image, collapseKey: `wl_${listingId}` }),
+        notifyUser(u, { type: 'wishlist', title: 'Wishlist item listed', body: `${x.item.name} was just listed for ${x.price.toLocaleString()} coins.`, link: `/market/listing/${listingId}`, image: x.item.image, collapseKey: `wl_${listingId}` }),
       ),
   );
 }
@@ -194,7 +193,7 @@ export async function purchaseListing(buyerUid: string, listingId: string, expec
       a.addXp(XP.marketTransaction);
     }
     buyer.notify({ type: 'purchase', title: 'Purchase complete', body: `${x.item.name} is now in your inventory.`, link: '/inventory', image: x.item.image });
-    seller.notify({ type: 'sale', title: 'Your listing sold', body: `${buyer.username} bought ${x.item.name} for ${x.price.toLocaleString()} coins (−${fee} fee).`, link: '/marketplace/mine', image: x.item.image });
+    seller.notify({ type: 'sale', title: 'Your listing sold', body: `${buyer.username} bought ${x.item.name} for ${x.price.toLocaleString()} coins (−${fee} fee).`, link: '/market/mine', image: x.item.image });
     buyer.commit(tx);
     seller.commit(tx);
     const res = { transactionId: txnRef.id, coins: buyer.coins };
@@ -240,7 +239,7 @@ export async function toggleListingFavorite(uid: string, listingId: string, fav:
     return { changed: true, seller: l.data()!.sellerUid as string, name: l.data()!.item.name as string };
   });
   if (res.changed && fav && res.seller !== uid) {
-    await notifyUser(res.seller, { type: 'listing_favorite', title: 'Listing favorited', body: `Someone favorited your ${res.name} listing.`, link: `/marketplace/${listingId}`, collapseKey: `lfav_${listingId}` });
+    await notifyUser(res.seller, { type: 'listing_favorite', title: 'Listing favorited', body: `Someone favorited your ${res.name} listing.`, link: `/market/listing/${listingId}`, collapseKey: `lfav_${listingId}` });
   }
   return { favorite: fav };
 }
@@ -425,7 +424,7 @@ export async function myListings(uid: string) {
   const favs = await db().collection('favorites').where('uid', '==', uid).limit(100).get();
   const favListings = favs.docs.length ? await db().getAll(...favs.docs.map((f) => db().collection('marketListings').doc(f.data().listingId))) : [];
   return {
-    listings: s.docs.filter((d) => d.data().status !== 'removed' || true).map((d) => ({ ...listingCard(d), description: d.data().description })),
+    listings: s.docs.map((d) => ({ ...listingCard(d), description: d.data().description })),
     transactions: txns.docs.map((d) => ({
       id: d.id, role: d.data().buyerUid === uid ? 'buyer' : 'seller', item: d.data().item, price: d.data().price, fee: d.data().fee,
       at: d.data().at.toMillis(), reviewed: !!d.data().reviewed, listingId: d.data().listingId,

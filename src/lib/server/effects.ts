@@ -143,7 +143,7 @@ export class Actor {
     }
     const level = levelForXp(this.xp);
     if (level > this.startLevel) {
-      this.notify({ type: 'level', title: `Level ${level} reached`, body: 'New cosmetics may be available in your profile settings.', link: '/settings/profile' });
+      this.notify({ type: 'level', title: `Level ${level} reached`, body: 'New cosmetics may be available in your profile settings.', link: '/settings?tab=profile' });
       if (level % 5 === 0) this.post({ type: 'level', text: `reached level ${level}` });
     }
 

@@ -408,15 +408,17 @@ export async function createPost(
   return db().runTransaction(async (tx) => {
     const actor = await loadActor(tx, uid, quests);
     const ref = db().collection('posts').doc();
-    tx.set(ref, {
+    const at = Timestamp.now();
+    const doc = {
       uid, username: actor.username, avatar: actor.profile.avatar ?? null, text, image, item, shared, visibility: input.visibility,
-      likes: 0, comments: 0, shares: 0, removed: false, at: Timestamp.now(),
-    });
+      likes: 0, comments: 0, shares: 0, removed: false, at,
+    };
+    tx.set(ref, doc);
     if (shared) tx.update(db().collection('posts').doc(shared.postId as string), { shares: FieldValue.increment(1) });
     actor.stat('posts');
     actor.addXp(XP.postCreated);
     actor.commit(tx);
-    return { id: ref.id };
+    return { id: ref.id, post: { id: ref.id, ...doc, removed: undefined, at: at.toMillis(), liked: false } };
   });
 }
 
@@ -519,6 +521,16 @@ export async function addComment(uid: string, postId: string, text: string, pare
     await notifyUser(t, { type: 'comment', title: parentUid === t ? 'New reply' : 'New comment', body: `${me.username}: ${m.text.slice(0, 80)}`, link: `/community?post=${postId}` });
   }
   return { id: ref.id };
+}
+
+/** A single post for deep links (`/community?post=`), with the same visibility rules as the feed. */
+export async function getPost(viewer: string | null, postId: string) {
+  const d = await db().collection('posts').doc(postId).get();
+  if (!d.exists || d.data()!.removed) throw fail(404, 'not_found', 'Post not found.');
+  const visible = viewer ? await canSeePost(viewer, d.data()!) : d.data()!.visibility === 'public';
+  if (!visible) throw fail(404, 'not_found', 'Post not found.');
+  const liked = viewer ? (await db().collection('likes').doc(`${postId}_${viewer}`).get()).exists : false;
+  return serializePost(d, liked);
 }
 
 export async function listComments(viewer: string | null, postId: string) {

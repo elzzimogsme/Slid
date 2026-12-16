@@ -10,9 +10,8 @@ import { moderateText } from '@/lib/moderation';
 import { XP } from '@/lib/levels';
 
 const db = () => adminDb();
-export const TRADE_MAX_ITEMS = 10;
-export const TRADE_MAX_COINS = 10_000;
-export const TRADE_TTL_MS = 72 * 3600 * 1000;
+import { TRADE_MAX_COINS, TRADE_MAX_ITEMS, TRADE_TTL_MS } from '@/lib/limits';
+export { TRADE_MAX_COINS, TRADE_MAX_ITEMS, TRADE_TTL_MS };
 
 export type TradeStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired' | 'completed' | 'disputed';
 
@@ -250,7 +249,7 @@ export async function closeTrade(uid: string, tradeId: string, action: 'decline'
     const ids = [...t.offer.items, ...t.request.items].map((i: { inventoryId: string }) => i.inventoryId);
     const docs = ids.length ? await tx.getAll(...ids.map((id) => db().collection('inventory').doc(id))) : [];
     const other = t.fromUid === uid ? t.toUid : t.fromUid;
-    const otherProfile = await tx.get(db().collection('profiles').doc(uid));
+    const actorProfile = await tx.get(db().collection('profiles').doc(uid));
     if (t.status !== 'pending') throw fail(409, 'trade_closed', `This trade is already ${t.status}.`);
     if (action === 'decline' && t.toUid !== uid) throw fail(403, 'forbidden', 'Only the recipient can decline. Use cancel instead.');
     const status: TradeStatus = action === 'decline' ? 'declined' : 'cancelled';
@@ -259,7 +258,7 @@ export async function closeTrade(uid: string, tradeId: string, action: 'decline'
     event(tx, tradeId, status, uid);
     tx.set(db().collection('notifications').doc(), {
       uid: other, type: `trade_${status}`, title: status === 'declined' ? 'Trade declined' : 'Trade cancelled',
-      body: `${otherProfile.data()!.username} ${status} the trade.`, link: `/trades/${tradeId}`, image: null, read: false, at: Timestamp.now(),
+      body: `${actorProfile.data()!.username} ${status} the trade.`, link: `/trades/${tradeId}`, image: null, read: false, at: Timestamp.now(),
     });
     return { status };
   });
