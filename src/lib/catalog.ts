@@ -158,7 +158,8 @@ const nintendo: CatalogPack = {
   category: 'Gaming',
   collection: 'Nintendo Collection',
   tags: ['new'],
-  published: true,
+  // Hidden until item pictures are added to public/items/nsw-*.webp (odds and tests need them).
+  published: false,
   items: (
     [
       ['nsw-bundle', 'Nintendo Switch 2 Bundle', 'ultra', 50, 'Gaming'],
