@@ -2,15 +2,13 @@
 import { routeSearch } from '@/lib/client/route';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { multiFactor, PhoneMultiFactorGenerator, type PhoneMultiFactorInfo } from 'firebase/auth';
-import { AlertTriangle, Bell, Download, Lock, LogOut, Palette, Shield, Smartphone, Trash2, User, Volume2 } from 'lucide-react';
+import { AlertTriangle, Bell, Download, Lock, LogOut, Palette, Shield, Trash2, User, Volume2 } from 'lucide-react';
 import { RequireAuth } from '@/components/RequireAuth';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/Toasts';
-import { ChangePhoneDialog, ReauthDialog } from '@/components/auth/Reauth';
+import { ReauthDialog } from '@/components/auth/Reauth';
 import { Avatar, Button, Input, Modal, PageHeader, Select, Skeleton, Tabs, Textarea, Toggle, cn, timeAgo } from '@/components/ui';
 import { api, errMsg } from '@/lib/client/api';
-import { maskPhone } from '@/lib/client/authErrors';
 import { getPrefs, setPrefs, sfx, subscribePrefs, type AudioPrefs } from '@/lib/client/sound';
 import { BANNERS, FRAMES, LEVEL_UNLOCKS, NAME_COLORS, levelForXp } from '@/lib/levels';
 
@@ -205,12 +203,9 @@ function SecurityTab() {
   const { user, me, signOut } = useAuth();
   const toast = useToast();
   const [events, setEvents] = useState<SecEvent[] | null>(null);
-  const [changePhone, setChangePhone] = useState(false);
   const [compromise, setCompromise] = useState(false);
   const [details, setDetails] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [, force] = useState(0);
-  const phone = user ? (multiFactor(user).enrolledFactors.find((f) => f.factorId === PhoneMultiFactorGenerator.FACTOR_ID) as PhoneMultiFactorInfo | undefined) : undefined;
 
   const load = useCallback(() => {
     api<{ events: SecEvent[] }>('/api/account/security')
@@ -241,7 +236,7 @@ function SecurityTab() {
   const label: Record<string, string> = { account_created: 'Account created', sign_in: 'Signed in', sessions_revoked: 'Signed out everywhere' };
   return (
     <div className="space-y-4">
-      <Section title="Sign-in methods" desc="slid requires Google sign-in plus a code sent to your phone on every new sign-in.">
+      <Section title="Sign-in methods" desc="slid accounts sign in with Google.">
         <div className="space-y-2">
           <div className="flex items-center gap-3 rounded-xl bg-ink/50 p-3">
             <User className="h-5 w-5 text-muted" />
@@ -249,16 +244,6 @@ function SecurityTab() {
               <p className="text-sm font-medium">Google account</p>
               <p className="text-xs text-muted">{me?.user?.maskedEmail ?? 'Connected'}</p>
             </div>
-          </div>
-          <div className="flex items-center gap-3 rounded-xl bg-ink/50 p-3">
-            <Smartphone className="h-5 w-5 text-lime" />
-            <div className="flex-1">
-              <p className="text-sm font-medium">SMS verification</p>
-              <p className="text-xs text-muted">{phone ? maskPhone(phone.phoneNumber) : 'Not enrolled'}</p>
-            </div>
-            <Button size="sm" variant="secondary" onClick={() => setChangePhone(true)}>
-              Change number
-            </Button>
           </div>
         </div>
       </Section>
@@ -294,14 +279,6 @@ function SecurityTab() {
           <AlertTriangle className="h-4 w-4" /> Report compromised account
         </Button>
       </Section>
-      <ChangePhoneDialog
-        open={changePhone}
-        onClose={() => setChangePhone(false)}
-        onChanged={() => {
-          toast.success('Verification phone updated');
-          force((n) => n + 1);
-        }}
-      />
       <Modal open={compromise} onClose={() => setCompromise(false)} title="Report compromised account">
         <p className="text-sm text-muted">Tell us what happened (optional). After this, sign in again and review your inventory, listings and trades.</p>
         <Textarea className="mt-3" value={details} onChange={(e) => setDetails(e.target.value.slice(0, 1000))} rows={4} />
@@ -501,7 +478,7 @@ function DataTab() {
       </Section>
       <Modal open={del} onClose={() => setDel(false)} title="Delete account">
         <p className="text-sm text-muted">
-          Type <b className="text-white">{me?.profile?.username}</b> to confirm. You’ll be asked to verify with Google and SMS first.
+          Type <b className="text-white">{me?.profile?.username}</b> to confirm. You’ll be asked to sign in with Google again first.
         </p>
         <Input className="mt-3" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Confirm username" />
         <div className="mt-4 flex justify-end gap-2">

@@ -214,10 +214,10 @@ function SetupBanner() {
         Sign-in is not configured on this deployment (missing {missing.join(', ')}). Browsing works; see the README to set up Firebase.
       </div>
     );
-  if ((status === 'needs-mfa' || status === 'needs-profile') && !pathname.startsWith('/auth'))
+  if (status === 'needs-profile' && !pathname.startsWith('/auth'))
     return (
       <Link href="/auth" className="block border-b border-lime/25 bg-lime/10 px-4 py-2 text-center text-[13px] text-lime hover:bg-lime/15">
-        {status === 'needs-mfa' ? 'Finish securing your account with SMS verification to start collecting →' : 'Choose your username to finish setting up your account →'}
+        Choose your username to finish setting up your account →
       </Link>
     );
   if (problem && status === 'signed-out')
@@ -318,7 +318,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </>
             ) : status === 'loading' ? (
               <div className="skeleton h-9 w-28 rounded-xl" />
-            ) : status === 'needs-mfa' || status === 'needs-profile' ? (
+            ) : status === 'needs-profile' ? (
               <Link href="/auth">
                 <Button variant="primary" size="sm">
                   Finish setup

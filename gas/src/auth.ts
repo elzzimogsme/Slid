@@ -21,7 +21,7 @@ export interface DecodedIdToken {
   email?: string;
   email_verified?: boolean;
   name?: string;
-  firebase: { sign_in_provider?: string; sign_in_second_factor?: string; identities?: Record<string, unknown>; [k: string]: unknown };
+  firebase: { sign_in_provider?: string; identities?: Record<string, unknown>; [k: string]: unknown };
   [claim: string]: any;
 }
 

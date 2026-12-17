@@ -9,12 +9,11 @@ import type { Me } from '@/lib/types';
 /**
  * Auth state machine:
  *   loading → signed-out
- *           → needs-mfa      (Google sign-in done, SMS second factor not yet enrolled/verified)
- *           → needs-profile  (MFA verified, username not chosen yet)
+ *           → needs-profile  (Google sign-in done, username not chosen yet)
  *           → ready
  * The server enforces the same rules independently; this only drives the UI.
  */
-export type AuthStatus = 'loading' | 'config-error' | 'signed-out' | 'needs-mfa' | 'needs-profile' | 'ready' | 'suspended';
+export type AuthStatus = 'loading' | 'config-error' | 'signed-out' | 'needs-profile' | 'ready' | 'suspended';
 
 interface AuthCtx {
   status: AuthStatus;
@@ -46,13 +45,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMe(null);
       setCoins(null);
       setStatus('signed-out');
-      return;
-    }
-    const token = await u.getIdTokenResult();
-    if (n !== seq.current) return;
-    if (token.signInSecondFactor !== 'phone') {
-      setMe(null);
-      setStatus('needs-mfa');
       return;
     }
     try {
@@ -101,7 +93,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       onSessionProblem((code) => {
         if (code === 'account_suspended') setStatus('suspended');
         else if (code === 'session_revoked') void fbSignOut(clientAuth());
-        else if (code === 'mfa_required') setStatus('needs-mfa');
         else if (code === 'profile_required') setStatus('needs-profile');
       }),
     [],

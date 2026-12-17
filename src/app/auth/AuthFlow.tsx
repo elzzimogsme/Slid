@@ -3,29 +3,23 @@ import { asset } from '@/lib/client/assets';
 import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  GoogleAuthProvider, PhoneAuthProvider, PhoneMultiFactorGenerator, RecaptchaVerifier, getMultiFactorResolver, getRedirectResult, multiFactor,
-  reauthenticateWithPopup, signInWithPopup, signInWithRedirect, type MultiFactorResolver, type PhoneMultiFactorInfo,
-} from 'firebase/auth';
-import { AlertTriangle, ArrowLeft, Check, KeyRound, Loader2, LockKeyhole, MessageSquareText, ShieldCheck, Smartphone, X } from 'lucide-react';
+import { GoogleAuthProvider, getRedirectResult, signInWithPopup, signInWithRedirect } from 'firebase/auth';
+import { AlertTriangle, Check, KeyRound, Loader2, LockKeyhole, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { Avatar, Button, Input, Select, cn, useDebounced } from '@/components/ui';
-import { OtpInput } from '@/components/auth/OtpInput';
-import { clientAuth, USE_EMULATORS } from '@/lib/client/firebase';
+import { Avatar, Button, Input, cn, useDebounced } from '@/components/ui';
+import { clientAuth } from '@/lib/client/firebase';
 import { api, errMsg } from '@/lib/client/api';
-import { COUNTRIES, authCode, authMessage, maskPhone, toE164 } from '@/lib/client/authErrors';
+import { authCode, authMessage } from '@/lib/client/authErrors';
 import { sfx } from '@/lib/client/sound';
-
-type Step = 'start' | 'mfa-choose' | 'mfa-code' | 'enroll-phone' | 'enroll-code' | 'profile' | 'reauth' | 'stale';
-const RESEND_SECONDS = 30;
 
 function nextUrl() {
   if (typeof window === 'undefined') return '/';
   const n = new URLSearchParams(routeSearch()).get('next');
   return n && n.startsWith('/') && !n.startsWith('//') && !n.startsWith('/auth') ? n : '/packs';
 }
+
 
 function GoogleG() {
   return (
@@ -39,7 +33,7 @@ function GoogleG() {
 }
 
 function Steps({ current }: { current: number }) {
-  const labels = ['Google', 'SMS', 'Profile'];
+  const labels = ['Google', 'Profile'];
   return (
     <ol className="mb-7 flex items-center gap-2" aria-label="Sign-in progress">
       {labels.map((l, i) => (
@@ -68,49 +62,16 @@ function Err({ msg }: { msg: string | null }) {
   );
 }
 
-function useCountdown() {
-  const [left, setLeft] = useState(0);
-  useEffect(() => {
-    if (left <= 0) return;
-    const t = setTimeout(() => setLeft((l) => l - 1), 1000);
-    return () => clearTimeout(t);
-  }, [left]);
-  return [left, () => setLeft(RESEND_SECONDS)] as const;
-}
-
 export function AuthFlow() {
-  const { status, user, missing, refresh, signOut, me } = useAuth();
+  const { status, missing, refresh, me } = useAuth();
   const router = useRouter();
-  const [step, setStep] = useState<Step>('start');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resolver, setResolver] = useState<MultiFactorResolver | null>(null);
-  const [hint, setHint] = useState<PhoneMultiFactorInfo | null>(null);
-  const [verificationId, setVerificationId] = useState<string | null>(null);
-  const [code, setCode] = useState('');
-  const [codeError, setCodeError] = useState(false);
-  const [country, setCountry] = useState('US');
-  const [phone, setPhone] = useState('');
-  const [consent, setConsent] = useState(false);
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const [left, startCountdown] = useCountdown();
-  const verifier = useRef<RecaptchaVerifier | null>(null);
-  const recaptchaHost = useRef<HTMLDivElement>(null);
-  const resolvingRef = useRef(false);
-  const [syncTick, setSyncTick] = useState(0);
 
-  // ---------------------------------------------------------------- state sync with AuthProvider
+  // Signed in and profile done → go where the player was headed.
   useEffect(() => {
-    if (resolvingRef.current) return;
-    if (status === 'ready') {
-      router.replace(nextUrl());
-    } else if (status === 'needs-profile') setStep('profile');
-    else if (status === 'needs-mfa' && user) {
-      // Signed in with Google but this session has no SMS second factor.
-      if (multiFactor(user).enrolledFactors.length > 0) setStep('stale');
-      else setStep((s) => (s === 'enroll-code' || s === 'reauth' ? s : 'enroll-phone'));
-    } else if (status === 'signed-out') setStep((s) => (s === 'mfa-code' || s === 'mfa-choose' ? s : 'start'));
-  }, [status, user, router, syncTick]);
+    if (status === 'ready') router.replace(nextUrl());
+  }, [status, router]);
 
   // Finish a redirect-based Google sign-in (used when pop-ups are blocked).
   useEffect(() => {
@@ -119,43 +80,7 @@ export function AuthFlow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const freshVerifier = useCallback(() => {
-    try {
-      verifier.current?.clear();
-    } catch {}
-    verifier.current = null;
-    const host = recaptchaHost.current!;
-    host.innerHTML = '';
-    const el = document.createElement('div');
-    host.appendChild(el);
-    verifier.current = new RecaptchaVerifier(clientAuth(), el, { size: 'invisible' });
-    return verifier.current;
-  }, []);
-
-  useEffect(
-    () => () => {
-      try {
-        verifier.current?.clear();
-      } catch {}
-    },
-    [],
-  );
-
-  // ---------------------------------------------------------------- Google
-  async function handleGoogleError(e: unknown) {
-    if (authCode(e) === 'auth/multi-factor-auth-required') {
-      const r = getMultiFactorResolver(clientAuth(), e as Parameters<typeof getMultiFactorResolver>[1]);
-      const phones = r.hints.filter((h) => h.factorId === PhoneMultiFactorGenerator.FACTOR_ID) as PhoneMultiFactorInfo[];
-      if (!phones.length) {
-        setError('Your account uses a second factor slid does not support. Contact support.');
-        return;
-      }
-      resolvingRef.current = true;
-      setResolver(r);
-      if (phones.length === 1) await sendSignInCode(r, phones[0]);
-      else setStep('mfa-choose');
-      return;
-    }
+  function handleGoogleError(e: unknown) {
     if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(authCode(e))) return;
     setError(authMessage(e));
   }
@@ -168,138 +93,20 @@ export function AuthFlow() {
     try {
       await signInWithPopup(clientAuth(), provider);
       sfx.success();
+      // Best-effort "recent sign-ins" record (the server ignores it until the profile exists).
+      api('/api/account/session', { method: 'POST', body: {} }).catch(() => {});
     } catch (e) {
       if (authCode(e) === 'auth/popup-blocked') {
         await signInWithRedirect(clientAuth(), provider);
         return;
       }
-      await handleGoogleError(e);
+      handleGoogleError(e);
     } finally {
       setBusy(false);
     }
   }
 
-  // ---------------------------------------------------------------- MFA sign-in
-  async function sendSignInCode(r: MultiFactorResolver, h: PhoneMultiFactorInfo) {
-    setError(null);
-    setBusy(true);
-    setHint(h);
-    try {
-      const id = await new PhoneAuthProvider(clientAuth()).verifyPhoneNumber({ multiFactorHint: h, session: r.session }, freshVerifier());
-      // Only reached when Firebase accepted the request.
-      setVerificationId(id);
-      setSentTo(h.phoneNumber);
-      setCode('');
-      setCodeError(false);
-      startCountdown();
-      setStep('mfa-code');
-      sfx.notify();
-    } catch (e) {
-      setVerificationId(null);
-      setError(authMessage(e));
-      setStep(step === 'mfa-code' ? 'mfa-code' : 'start');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function verifySignIn(c = code) {
-    if (!resolver || !verificationId || c.length !== 6) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const cred = PhoneAuthProvider.credential(verificationId, c);
-      await resolver.resolveSignIn(PhoneMultiFactorGenerator.assertion(cred));
-      sfx.success();
-      await recordSession();
-      resolvingRef.current = false;
-      await refresh();
-      setSyncTick((t) => t + 1);
-    } catch (e) {
-      setCodeError(true);
-      sfx.error();
-      setError(authMessage(e));
-      if (authCode(e) === 'auth/code-expired' || authCode(e) === 'auth/session-expired') setVerificationId(null);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // ---------------------------------------------------------------- MFA enrollment (first sign-in)
-  async function sendEnrollCode() {
-    setError(null);
-    const e164 = toE164(COUNTRIES.find((c) => c.code === country)?.dial ?? '1', phone);
-    if (!e164) return setError('Enter a valid mobile number for the selected country.');
-    if (!consent) return setError('Please agree to receive verification codes by SMS.');
-    const u = clientAuth().currentUser;
-    if (!u) return setStep('start');
-    setBusy(true);
-    try {
-      const session = await multiFactor(u).getSession();
-      const id = await new PhoneAuthProvider(clientAuth()).verifyPhoneNumber({ phoneNumber: e164, session }, freshVerifier());
-      setVerificationId(id);
-      setSentTo(e164);
-      setCode('');
-      setCodeError(false);
-      startCountdown();
-      setStep('enroll-code');
-      sfx.notify();
-    } catch (e) {
-      setVerificationId(null);
-      if (authCode(e) === 'auth/requires-recent-login') setStep('reauth');
-      setError(authMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function verifyEnroll(c = code) {
-    const u = clientAuth().currentUser;
-    if (!u || !verificationId || c.length !== 6) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const cred = PhoneAuthProvider.credential(verificationId, c);
-      await multiFactor(u).enroll(PhoneMultiFactorGenerator.assertion(cred), 'Mobile');
-      await u.getIdToken(true);
-      sfx.success();
-      await recordSession();
-      await refresh();
-    } catch (e) {
-      if (authCode(e) === 'auth/requires-recent-login') setStep('reauth');
-      else setCodeError(true);
-      sfx.error();
-      setError(authMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function reauth() {
-    const u = clientAuth().currentUser;
-    if (!u) return setStep('start');
-    setBusy(true);
-    setError(null);
-    try {
-      await reauthenticateWithPopup(u, new GoogleAuthProvider());
-      setStep('enroll-phone');
-    } catch (e) {
-      setError(authMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function recordSession() {
-    try {
-      await api('/api/account/session', { method: 'POST', body: {} });
-    } catch {
-      /* login activity is best-effort */
-    }
-  }
-
-  // ---------------------------------------------------------------- Render
-  const stepIndex = step === 'start' ? 0 : step === 'profile' ? 2 : 1;
+  const profile = status === 'needs-profile';
 
   if (missing.length) {
     return (
@@ -308,21 +115,21 @@ export function AuthFlow() {
           <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-warn" />
           <div>
             <h1 className="text-xl font-bold">Sign-in isn’t configured</h1>
-            <p className="mt-2 text-sm text-muted">This deployment is missing its Firebase configuration, so secure sign-in is unavailable. slid never falls back to a fake or demo login.</p>
+            <p className="mt-2 text-sm text-muted">This deployment is missing its Firebase configuration, so sign-in is unavailable. slid never falls back to a fake or demo login.</p>
             <p className="mt-3 text-sm text-muted">Missing environment variables:</p>
             <ul className="mt-2 space-y-1 font-mono text-xs text-warn">
               {missing.map((m) => (
                 <li key={m}>{m}</li>
               ))}
             </ul>
-            <p className="mt-4 text-sm text-muted">Site owner: follow “Firebase setup” in the README, then redeploy.</p>
+            <p className="mt-4 text-sm text-muted">Site owner: follow “Deploy for real” in the README, then rebuild.</p>
           </div>
         </div>
       </Shell>
     );
   }
 
-  if (status === 'loading' || (status === 'ready' && !resolvingRef.current)) {
+  if (status === 'loading' || status === 'ready') {
     return (
       <Shell>
         <div className="grid place-items-center py-16">
@@ -334,14 +141,13 @@ export function AuthFlow() {
 
   return (
     <Shell>
-      <Steps current={stepIndex} />
-      <div ref={recaptchaHost} aria-hidden />
+      <Steps current={profile ? 1 : 0} />
       <AnimatePresence mode="wait">
-        <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.2 }}>
-          {step === 'start' && (
+        <motion.div key={profile ? 'profile' : 'start'} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.2 }}>
+          {!profile ? (
             <div>
               <h1 className="text-2xl font-bold">Welcome to slid</h1>
-              <p className="mt-2 text-sm text-muted">Sign in with Google, then verify with a code sent to your phone. Every new sign-in requires both steps.</p>
+              <p className="mt-2 text-sm text-muted">Sign in or sign up with your Google account. No passwords, no phone number.</p>
               <div className="mt-7 space-y-4">
                 <Button variant="secondary" size="lg" className="w-full !bg-white !text-[#1f1f1f] hover:!bg-white/90" onClick={google} loading={busy}>
                   {!busy && <GoogleG />}
@@ -351,191 +157,23 @@ export function AuthFlow() {
               </div>
               <ul className="mt-8 space-y-3 text-[13px] text-muted">
                 <li className="flex gap-3">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-lime" /> Two-step sign-in with SMS verification protects your collection.
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-lime" /> Google handles your sign-in; slid never sees a password.
                 </li>
                 <li className="flex gap-3">
-                  <LockKeyhole className="h-4 w-4 shrink-0 text-lime" /> We never show your email or phone number to other players.
+                  <LockKeyhole className="h-4 w-4 shrink-0 text-lime" /> We never show your email to other players.
                 </li>
                 <li className="flex gap-3">
-                  <KeyRound className="h-4 w-4 shrink-0 text-lime" /> slid will never ask you for your verification code. Don’t share it with anyone.
+                  <KeyRound className="h-4 w-4 shrink-0 text-lime" /> Slid Coins are free and have no cash value.
                 </li>
               </ul>
             </div>
+          ) : (
+            <ProfileStep suggested={me?.suggestedName} onDone={refresh} />
           )}
-
-          {step === 'mfa-choose' && resolver && (
-            <div>
-              <h1 className="text-2xl font-bold">Choose a phone</h1>
-              <p className="mt-2 text-sm text-muted">Where should we send your verification code?</p>
-              <div className="mt-6 space-y-2">
-                {(resolver.hints as PhoneMultiFactorInfo[]).map((h) => (
-                  <button key={h.uid} onClick={() => sendSignInCode(resolver, h)} disabled={busy} className="flex w-full items-center gap-3 rounded-xl border border-line bg-ink p-3.5 text-left transition-colors hover:border-lime/50">
-                    <Smartphone className="h-5 w-5 text-lime" />
-                    <span className="font-medium">{h.displayName || 'Phone'}</span>
-                    <span className="ml-auto text-sm text-muted">{h.phoneNumber}</span>
-                  </button>
-                ))}
-              </div>
-              <Err msg={error} />
-            </div>
-          )}
-
-          {(step === 'mfa-code' || step === 'enroll-code') && (
-            <div>
-              <div className="mb-5 grid h-12 w-12 place-items-center rounded-xl bg-lime/10">
-                <MessageSquareText className="h-6 w-6 text-lime" />
-              </div>
-              <h1 className="text-2xl font-bold">Enter your code</h1>
-              <p className="mt-2 text-sm text-muted">
-                {verificationId ? (
-                  <>
-                    We sent a 6-digit code to <span className="font-semibold text-white">{step === 'mfa-code' ? hint?.phoneNumber ?? maskPhone(sentTo) : maskPhone(sentTo)}</span>. It expires in a few minutes.
-                  </>
-                ) : (
-                  'Request a new code to continue.'
-                )}
-              </p>
-              {USE_EMULATORS && <p className="mt-2 rounded-lg bg-sky/10 px-3 py-2 text-xs text-sky">Local emulator: no real SMS is sent. Read the code from the Firebase Emulator UI (Auth → verification codes).</p>}
-              <div className="mt-7">
-                <OtpInput
-                  value={code}
-                  disabled={busy || !verificationId}
-                  error={codeError}
-                  onChange={(v) => {
-                    setCode(v);
-                    setCodeError(false);
-                  }}
-                  onComplete={(v) => (step === 'mfa-code' ? verifySignIn(v) : verifyEnroll(v))}
-                />
-              </div>
-              <div className="mt-5 space-y-3">
-                <Err msg={error} />
-                <Button variant="primary" size="lg" className="w-full" loading={busy} disabled={code.length !== 6 || !verificationId} onClick={() => (step === 'mfa-code' ? verifySignIn() : verifyEnroll())}>
-                  Verify
-                </Button>
-              </div>
-              <div className="mt-5 flex items-center justify-between text-sm">
-                {step === 'enroll-code' ? (
-                  <button
-                    className="flex items-center gap-1.5 text-muted hover:text-white"
-                    onClick={() => {
-                      setStep('enroll-phone');
-                      setError(null);
-                      setVerificationId(null);
-                    }}
-                  >
-                    <ArrowLeft className="h-4 w-4" /> Change number
-                  </button>
-                ) : (
-                  <Link href="/support?to=lost-phone" className="text-muted hover:text-white">
-                    Lost access to this phone?
-                  </Link>
-                )}
-                <button
-                  disabled={left > 0 || busy}
-                  onClick={() => (step === 'mfa-code' && resolver && hint ? sendSignInCode(resolver, hint) : sendEnrollCode())}
-                  className="font-medium text-lime disabled:text-muted"
-                >
-                  {left > 0 ? `Resend in ${left}s` : 'Resend code'}
-                </button>
-              </div>
-              {step === 'mfa-code' && (
-                <button
-                  className="mt-6 w-full text-center text-xs text-muted hover:text-white"
-                  onClick={() => {
-                    resolvingRef.current = false;
-                    setResolver(null);
-                    setStep('start');
-                    setError(null);
-                  }}
-                >
-                  Use a different Google account
-                </button>
-              )}
-            </div>
-          )}
-
-          {step === 'enroll-phone' && (
-            <div>
-              <div className="mb-5 grid h-12 w-12 place-items-center rounded-xl bg-lime/10">
-                <Smartphone className="h-6 w-6 text-lime" />
-              </div>
-              <h1 className="text-2xl font-bold">Secure your account</h1>
-              <p className="mt-2 text-sm text-muted">
-                Signed in as <span className="text-white">{maskEmail(user?.email)}</span>. Add a mobile number — you’ll enter a code sent by SMS each time you sign in.
-              </p>
-              <form
-                className="mt-6 space-y-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void sendEnrollCode();
-                }}
-              >
-                <div className="flex gap-2">
-                  <Select value={country} onChange={(e) => setCountry(e.target.value)} className="w-[132px] shrink-0" aria-label="Country code">
-                    {COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code} +{c.dial}
-                      </option>
-                    ))}
-                  </Select>
-                  <Input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" autoComplete="tel-national" placeholder="Mobile number" aria-label="Mobile number" className="flex-1" />
-                </div>
-                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-ink/60 p-3.5 text-[12.5px] leading-relaxed text-muted">
-                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#b7f532]" />
-                  <span>
-                    I agree to receive one-time verification codes from slid by SMS at this number for sign-in and account security. Message and data rates may apply. Message frequency depends on how often you sign in. slid will not send marketing texts. See our{' '}
-                    <Link href="/legal/privacy" target="_blank" className="text-lime underline-offset-2 hover:underline">
-                      Privacy Policy
-                    </Link>
-                    .
-                  </span>
-                </label>
-                <Err msg={error} />
-                <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} disabled={!phone || !consent}>
-                  Send code
-                </Button>
-              </form>
-              <button onClick={() => signOut()} className="mt-5 w-full text-center text-xs text-muted hover:text-white">
-                Sign out and use a different account
-              </button>
-            </div>
-          )}
-
-          {step === 'reauth' && (
-            <div>
-              <h1 className="text-2xl font-bold">Confirm it’s you</h1>
-              <p className="mt-2 text-sm text-muted">For your security, sign in with Google again before adding a phone number.</p>
-              <div className="mt-6 space-y-4">
-                <Button variant="secondary" size="lg" className="w-full !bg-white !text-[#1f1f1f]" onClick={reauth} loading={busy}>
-                  {!busy && <GoogleG />} Continue with Google
-                </Button>
-                <Err msg={error} />
-              </div>
-            </div>
-          )}
-
-          {step === 'stale' && (
-            <div>
-              <h1 className="text-2xl font-bold">Verify again</h1>
-              <p className="mt-2 text-sm text-muted">Your account has SMS verification enabled, but this session hasn’t completed it. Sign in again to receive a code.</p>
-              <Button variant="primary" size="lg" className="mt-6 w-full" onClick={() => signOut()}>
-                Sign in again
-              </Button>
-            </div>
-          )}
-
-          {step === 'profile' && <ProfileStep suggested={me?.suggestedName} onDone={refresh} />}
         </motion.div>
       </AnimatePresence>
     </Shell>
   );
-}
-
-function maskEmail(e: string | null | undefined) {
-  if (!e) return 'your Google account';
-  const [n, d] = e.split('@');
-  return `${n.slice(0, 2)}${'•'.repeat(Math.max(2, n.length - 2))}@${d}`;
 }
 
 function ProfileStep({ suggested, onDone }: { suggested?: string; onDone: () => Promise<void> }) {
@@ -569,7 +207,7 @@ function ProfileStep({ suggested, onDone }: { suggested?: string; onDone: () => 
     setBusy(true);
     setError(null);
     try {
-      await api('/api/account/profile', { method: 'POST', body: { username, avatar, smsConsent: true, termsAccepted: terms } });
+      await api('/api/account/profile', { method: 'POST', body: { username, avatar, termsAccepted: terms } });
       sfx.questComplete();
       await onDone();
     } catch (e) {

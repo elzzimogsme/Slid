@@ -28,9 +28,9 @@ export function RequireAuth({ children, admin }: { children: React.ReactNode; ad
       );
     return <>{children}</>;
   }
-  if (status === 'needs-mfa' || status === 'needs-profile')
+  if (status === 'needs-profile')
     return (
-      <Gate icon={<ShieldCheck className="h-7 w-7 text-lime" />} title="Finish setting up your account" body="Verify your phone and choose a username to continue.">
+      <Gate icon={<ShieldCheck className="h-7 w-7 text-lime" />} title="Finish setting up your account" body="Choose a username to continue.">
         <Link href="/auth">
           <Button variant="primary">Continue setup</Button>
         </Link>

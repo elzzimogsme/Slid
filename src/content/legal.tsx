@@ -39,7 +39,7 @@ export const LEGAL: Record<string, LegalDoc> = {
         body: (
           <ul>
             <li>You must be at least 13 years old, or older where local law requires, and have permission from a parent or guardian if you are a minor.</li>
-            <li>You sign in with Google and must verify a mobile number with a one-time SMS code. One account per person. You are responsible for activity on your account.</li>
+            <li>You sign in with your Google account. One account per person. You are responsible for activity on your account.</li>
             <li>Don’t share your account, sell it or access someone else’s. slid staff will never ask for your password or verification code.</li>
           </ul>
         ),
@@ -128,9 +128,6 @@ export const LEGAL: Record<string, LegalDoc> = {
               <b>Account:</b> your Google account identifier and email address (used to sign you in and contact you about your account; never shown to other players).
             </li>
             <li>
-              <b>Phone number:</b> used only for SMS verification. It is stored by our authentication provider (Google Firebase / Identity Platform), not in slid’s game database, and is shown to you only in masked form. It is never shown to other players.
-            </li>
-            <li>
               <b>Profile:</b> username, avatar, bio, cosmetics, privacy settings.
             </li>
             <li>
@@ -151,15 +148,6 @@ export const LEGAL: Record<string, LegalDoc> = {
             <li>Keep slid safe: prevent fraud, abuse, multi-accounting and scams; investigate reports.</li>
             <li>Improve the service with aggregated statistics.</li>
           </ul>
-        ),
-      },
-      {
-        id: 'sms',
-        h: 'SMS messages',
-        body: (
-          <p>
-            When you add a phone number you agree to receive one-time verification codes by SMS. We send codes only when you sign in, add or change a number, or confirm a sensitive action. Standard message and data rates may apply. We do not send marketing texts.
-          </p>
         ),
       },
       {
@@ -370,8 +358,8 @@ export const LEGAL: Record<string, LegalDoc> = {
     sections: [
       {
         id: 'mfa',
-        h: 'Two-step sign-in',
-        body: <p>Every new sign-in requires Google plus a one-time code sent by SMS to your verified number. Our servers reject sessions that haven’t completed both steps.</p>,
+        h: 'Google sign-in',
+        body: <p>slid accounts sign in with Google only; we never see or store a password. Our servers check your Google-issued session on every request and reject any that are invalid, expired or signed out. Turn on 2-Step Verification on your Google account for stronger protection.</p>,
       },
       {
         id: 'codes',
@@ -383,7 +371,7 @@ export const LEGAL: Record<string, LegalDoc> = {
         h: 'Review your activity',
         body: (
           <p>
-            <A href="/settings?tab=security">Settings → Security</A> shows recent sign-ins and lets you sign out everywhere, change your phone number after re-verifying, and report a compromised account.
+            <A href="/settings?tab=security">Settings → Security</A> shows recent sign-ins and lets you sign out everywhere and report a compromised account.
           </p>
         ),
       },
@@ -394,7 +382,6 @@ export const LEGAL: Record<string, LegalDoc> = {
           <ol>
             <li>Secure your Google account first (change its password, review its security page).</li>
             <li>In slid, use “Report compromised account”. It signs out every session and flags your account for staff review.</li>
-            <li>If you’ve lost access to your phone number, see <A href="/support?to=lost-phone">Support → Lost phone</A>.</li>
           </ol>
         ),
       },

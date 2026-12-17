@@ -40,7 +40,7 @@ describe('Apps Script bundle in a bare runtime', () => {
     return (async () => {
       const u = await newVerifiedUser('sim');
       const username = `sim_${Date.now().toString(36).slice(-6)}`;
-      const created = post({ path: '/api/account/profile', body: { username, smsConsent: true, termsAccepted: true }, token: u.idToken, ua: 'sim' });
+      const created = post({ path: '/api/account/profile', body: { username, termsAccepted: true }, token: u.idToken, ua: 'sim' });
       expect(created.success).toBe(true);
       const before = calls;
       const opened = post({ path: '/api/packs/ps5-pro/open', body: { qty: 1, requestId: randomUUID().replace(/-/g, '') }, token: u.idToken });

@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import { call, freshToken, player, rid } from './helpers';
-import { googleSignIn, newVerifiedUser, decode } from '../helpers/authEmulator';
+import { newVerifiedUser, passwordUser, decode } from '../helpers/authEmulator';
 import { adminAuth, adminDb } from '@/lib/server/admin';
 import * as me from '@/app/api/me/route';
 import * as profile from '@/app/api/account/profile/route';
@@ -18,27 +18,29 @@ import * as adminUser from '@/app/api/admin/users/[uid]/route';
 import * as adminPacks from '@/app/api/admin/packs/route';
 import { DEFAULT_PACKS } from '@/lib/catalog';
 
-describe('authentication: Google + mandatory SMS MFA', () => {
+describe('authentication: Google only', () => {
   it('rejects requests with no session', async () => {
     const r = await call(me.GET);
     expect(r.status).toBe(401);
     expect(r.error).toBe('not_signed_in');
   });
 
-  it('rejects a Google-only session that has not completed SMS verification', async () => {
-    const u = await newVerifiedUser('nomfa');
-    const r = await call(me.GET, { token: u.unverifiedIdToken });
+  it('rejects a non-Google (email/password) account', async () => {
+    const u = await passwordUser();
+    const r = await call(me.GET, { token: u.idToken });
     expect(r.status).toBe(403);
-    expect(r.error).toBe('mfa_required');
+    expect(r.error).toBe('google_required');
   });
 
-  it('a returning Google login yields no usable token until the SMS challenge is solved', async () => {
+  it('rejects a forged / unsigned-looking token', async () => {
+    const r = await call(me.GET, { token: 'not.a.jwt' });
+    expect(r.status).toBe(401);
+  });
+
+  it('a returning Google login gives a Google-provider token', async () => {
     const u = await newVerifiedUser('returning');
-    const g = await googleSignIn(u.sub, `${u.sub}@example.com`);
-    expect(g.idToken).toBeUndefined();
-    expect(g.mfaPendingCredential).toBeTruthy();
     const token = await freshToken(u.sub);
-    expect(decode(token).firebase.sign_in_second_factor).toBe('phone');
+    expect(decode(token).firebase.sign_in_provider).toBe('google.com');
   });
 
   it('requires a profile before using the app, then grants 1000 starting coins', async () => {
@@ -48,7 +50,7 @@ describe('authentication: Google + mandatory SMS MFA', () => {
     expect(r1.data.needsProfile).toBe(true);
     const blocked = await call(inventory.GET, { token: u.idToken });
     expect(blocked.error).toBe('profile_required');
-    const created = await call(profile.POST, { token: u.idToken, body: { username: `nb_${Date.now().toString(36)}`, smsConsent: true, termsAccepted: true } });
+    const created = await call(profile.POST, { token: u.idToken, body: { username: `nb_${Date.now().toString(36)}`, termsAccepted: true } });
     expect(created.ok).toBe(true);
     expect(created.data.coins).toBe(1000);
     const r2 = await call(me.GET, { token: u.idToken });
@@ -56,13 +58,13 @@ describe('authentication: Google + mandatory SMS MFA', () => {
     expect(JSON.stringify(r2.data.profile)).not.toContain('@example.com');
   });
 
-  it('rejects duplicate usernames and requires consent', async () => {
+  it('rejects duplicate usernames and requires accepting the terms', async () => {
     const a = await player('dupe');
     const u = await newVerifiedUser('dupe2');
-    const taken = await call(profile.POST, { token: u.idToken, body: { username: a.username.toUpperCase(), smsConsent: true, termsAccepted: true } });
+    const taken = await call(profile.POST, { token: u.idToken, body: { username: a.username.toUpperCase(), termsAccepted: true } });
     expect(taken.error).toBe('username_taken');
-    const noConsent = await call(profile.POST, { token: u.idToken, body: { username: `ok_${Date.now().toString(36)}`, smsConsent: false, termsAccepted: true } });
-    expect(noConsent.error).toBe('sms_consent_required');
+    const noTerms = await call(profile.POST, { token: u.idToken, body: { username: `ok_${Date.now().toString(36)}`, termsAccepted: false } });
+    expect(noTerms.error).toBe('terms_required');
   });
 
   it('"sign out of all sessions" revokes existing tokens immediately', async () => {

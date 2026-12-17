@@ -14,7 +14,7 @@ const enc = (o: unknown) => b64encode(utf8encode(JSON.stringify(o)), true);
 function jwt(claims: Record<string, unknown>, opts: { alg?: string; key?: typeof privateKey } = {}) {
   const now = Math.floor(Date.now() / 1000);
   const h = enc({ alg: opts.alg ?? 'RS256', kid: 'k1', typ: 'JWT' });
-  const p = enc({ aud: PID, iss: `https://securetoken.google.com/${PID}`, sub: 'u1', iat: now, auth_time: now, exp: now + 3600, firebase: { sign_in_provider: 'google.com', sign_in_second_factor: 'phone' }, ...claims });
+  const p = enc({ aud: PID, iss: `https://securetoken.google.com/${PID}`, sub: 'u1', iat: now, auth_time: now, exp: now + 3600, firebase: { sign_in_provider: 'google.com' }, ...claims });
   const sig = opts.alg === 'none' ? '' : createSign('RSA-SHA256').update(`${h}.${p}`).sign(opts.key ?? privateKey).toString('base64url');
   return `${h}.${p}.${sig}`;
 }
@@ -50,7 +50,7 @@ describe('production ID-token verification (RS256 via BigInt)', () => {
     const d = await auth.verifyIdToken(jwt({ admin: true }), true);
     expect(d.uid).toBe('u1');
     expect(d.admin).toBe(true);
-    expect(d.firebase.sign_in_second_factor).toBe('phone');
+    expect(d.firebase.sign_in_provider).toBe('google.com');
   });
   it('rejects a tampered payload', async () => {
     const [h, p, s] = jwt({}).split('.');

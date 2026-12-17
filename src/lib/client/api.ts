@@ -94,7 +94,7 @@ async function call<T>(path: string, opts: { body?: unknown; auth?: boolean; ret
     await user.getIdToken(true);
     return call<T>(path, { ...opts, retry: false }, method);
   }
-  if (['session_revoked', 'account_suspended', 'account_deleted', 'mfa_required', 'profile_required'].includes(code)) {
+  if (['session_revoked', 'account_suspended', 'account_deleted', 'profile_required'].includes(code)) {
     sessionListeners.forEach((l) => l(code));
   }
   throw new ApiError(code, json.message ?? 'Something went wrong.', json.status ?? res.status);

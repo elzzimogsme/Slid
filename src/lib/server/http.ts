@@ -37,7 +37,7 @@ type AuthMode = 'none' | 'optional' | 'required' | 'admin';
 
 interface RouteOpts<S extends ZodType | undefined> {
   auth?: AuthMode;
-  /** Allow an MFA-verified user who has not finished creating their profile. */
+  /** Allow a signed-in user who has not finished creating their profile. */
   allowNoProfile?: boolean;
   body?: S;
 }
@@ -116,10 +116,6 @@ async function authenticate(req: NextRequest, mode: AuthMode, allowNoProfile: bo
   }
   if (token.firebase?.sign_in_provider !== 'google.com') {
     throw fail(403, 'google_required', 'slid accounts sign in with Google.');
-  }
-  // Mandatory second factor: the token must come from a sign-in completed with SMS MFA.
-  if (token.firebase?.sign_in_second_factor !== 'phone') {
-    throw fail(403, 'mfa_required', 'Verify your phone number to continue.');
   }
   const snap = await adminDb().collection('users').doc(token.uid).get();
   const user = snap.exists ? (snap.data() as UserDoc) : null;

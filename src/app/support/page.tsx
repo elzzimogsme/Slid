@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Flag, KeyRound, LifeBuoy, PhoneOff, ShieldAlert } from 'lucide-react';
+import { Flag, KeyRound, LifeBuoy, ShieldAlert } from 'lucide-react';
 
 
 const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL;
@@ -11,22 +11,10 @@ const TOPICS = [
     h: 'I can’t sign in',
     body: (
       <ul>
-        <li>slid signs in with Google, then sends a 6-digit code by SMS to your verified number. Both steps are required every time you sign in on a new session.</li>
-        <li>No code? Wait for the resend timer, check the number shown (last digits) and your signal. Carriers occasionally delay SMS by a few minutes.</li>
-        <li>“Too many attempts” means our provider has paused codes for your number for a while to prevent abuse. Try again later.</li>
+        <li>slid signs in with Google only. Use the same Google account you signed up with.</li>
+        <li>“Unauthorized domain” means the site owner still has to add this website’s address in Firebase Authentication settings.</li>
         <li>Pop-up blocked? Allow pop-ups for slid or try again — we fall back to a full-page Google sign-in.</li>
       </ul>
-    ),
-  },
-  {
-    id: 'lost-phone',
-    icon: PhoneOff,
-    h: 'I lost access to my phone number',
-    body: (
-      <>
-        <p>If you’re still signed in somewhere, go to Settings → Security → Change phone number. You’ll confirm with Google and your current number, so this only works while you can still receive codes.</p>
-        <p>If you can’t receive codes at all, contact support from the email address on your Google account. For your safety we verify ownership before changing a verified number, and we will never ask you for a verification code or password. Recovery can take several days.</p>
-      </>
     ),
   },
   {

@@ -116,7 +116,7 @@ export function Home({ packs }: { packs: Pack[] }) {
           <h2 className="text-xl font-bold">How slid works</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-3">
             {[
-              { icon: ShieldCheck, t: 'Secure account', d: 'Sign in with Google plus an SMS code. Start with 1,000 free Slid Coins.' },
+              { icon: ShieldCheck, t: 'Secure account', d: 'Sign in with Google. Start with 1,000 free Slid Coins.' },
               { icon: Sparkles, t: 'Open packs', d: 'Every pack lists the exact chance of every collectible. Try a free demo first.' },
               { icon: Target, t: 'Level up', d: 'Daily rewards, quests, achievements and seasonal leaderboards earn you more coins.' },
             ].map(({ icon: I, t, d }, i) => (

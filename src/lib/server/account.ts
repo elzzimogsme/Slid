@@ -97,11 +97,10 @@ export function serializeProfile(p: FirebaseFirestore.DocumentData, self = false
 }
 export type PublicProfile = ReturnType<typeof serializeProfile>;
 
-export async function createProfile(token: DecodedIdToken, input: { username: string; avatar?: string; smsConsent: boolean; termsAccepted: boolean }) {
+export async function createProfile(token: DecodedIdToken, input: { username: string; avatar?: string; termsAccepted: boolean }) {
   const username = cleanUsername(input.username);
   if (!username) throw fail(400, 'bad_username', 'Usernames are 3–18 letters, numbers or underscores.');
   if (!input.termsAccepted) throw fail(400, 'terms_required', 'Please accept the Terms of Service and Privacy Policy.');
-  if (!input.smsConsent) throw fail(400, 'sms_consent_required', 'Please confirm SMS verification consent.');
   const avatar = validAvatar(input.avatar) ?? `gen:${token.uid.slice(0, 10)}`;
   const uid = token.uid;
   const googleSub: string | undefined = (token.firebase?.identities?.['google.com'] as string[] | undefined)?.[0];
@@ -133,7 +132,7 @@ export async function createProfile(token: DecodedIdToken, input: { username: st
     tx.set(db().collection('slidIds').doc(slidId), { uid });
     tx.set(userRef, {
       uid, username, email: token.email ?? null, googleSub: googleSub ?? null, coins, status: 'active', createdAt: now,
-      achievements: {}, discovered: {}, milestones: {}, termsAcceptedAt: now, smsConsentAt: now,
+      achievements: {}, discovered: {}, milestones: {}, termsAcceptedAt: now,
     });
     const discovered: Record<string, Timestamp> = {};
     let stats = { ...EMPTY_STATS };
@@ -305,7 +304,7 @@ const EXPORT_COLLECTIONS: [string, string][] = [
 ];
 
 export async function exportData(uid: string) {
-  const out: Record<string, unknown> = { exportedAt: new Date().toISOString(), note: 'Your slid data. Phone numbers are held by Firebase Authentication and are not stored by slid.' };
+  const out: Record<string, unknown> = { exportedAt: new Date().toISOString(), note: 'Your slid data. Your Google sign-in is handled by Firebase Authentication.' };
   const [u, p] = await db().getAll(db().collection('users').doc(uid), db().collection('profiles').doc(uid));
   out.user = u.data();
   out.profile = p.data();

@@ -9,7 +9,6 @@ const QA: [string, React.ReactNode][] = [
   ['Do I get the real product if I pull it?', <>No. Every collectible is a digital game item. Real product names and images only describe the collectible; slid isn’t affiliated with those brands.</>],
   ['Are the odds real?', <>Yes — the odds on each pack page are exactly what the server rolls, with no hidden adjustments. See <Link href="/legal/fairness" className="text-sky hover:underline">Fairness &amp; Odds</Link> for how a result is chosen.</>],
   ['What is a demo open?', <>A free preview using the same odds. It’s clearly labelled, costs nothing and awards nothing.</>],
-  ['Why do I need to verify my phone?', <>SMS verification on every new sign-in protects your collection from account takeovers. Your number is never shown to other players.</>],
   ['How does the marketplace work?', <>List collectibles for Slid Coins; buyers pay and receive the item in one atomic step. A {MARKET_FEE_PCT}% coin fee is removed from circulation. Player-to-player purchases and trades may be switched off during the beta.</>],
   ['How do trades work?', <>Both players must confirm the same version of an offer. Any change resets both confirmations. Offers expire after 72 hours. See the <Link href="/legal/trading-rules" className="text-sky hover:underline">Trading Rules</Link>.</>],
   ['Who can see my inventory?', <>You choose: everyone, friends or only you, in <Link href="/settings?tab=privacy" className="text-sky hover:underline">Settings → Privacy</Link>. You can also hide your pulls from the live feed.</>],
