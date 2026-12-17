@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { START_COINS } from '@/lib/catalog';
-import { MARKET_FEE_PCT, MAX_ACTIVE_LISTINGS, TRADE_MAX_COINS, TRADE_MAX_ITEMS } from '@/lib/limits';
+import { MAX_ACTIVE_LISTINGS, TRADE_MAX_COINS, TRADE_MAX_ITEMS } from '@/lib/limits';
+import { CategoryFees, LiveFees } from '@/components/market/LiveFees';
+import { MAX_OPEN_OFFERS, MIN_OFFER_PCT } from '@/lib/offers';
+import { VALUATION } from '@/lib/valuation';
 
 export interface LegalDoc {
   title: string;
@@ -10,7 +13,7 @@ export interface LegalDoc {
 }
 
 /** Draft date shown on every policy until counsel signs off. */
-export const LEGAL_UPDATED = '16 December 2026';
+export const LEGAL_UPDATED = '17 December 2026';
 
 const A = ({ href, children }: { href: string; children: ReactNode }) => (
   <Link href={href} className="text-sky hover:underline">
@@ -72,7 +75,7 @@ export const LEGAL: Record<string, LegalDoc> = {
         h: 'Marketplace and trading',
         body: (
           <p>
-            Where available, players may list collectibles for Slid Coins and propose trades, subject to the <A href="/legal/marketplace-rules">Marketplace Rules</A> and <A href="/legal/trading-rules">Trading Rules</A>. Transfers between players may be disabled in some regions or during reviews. Arranging real-money payment for coins, collectibles or accounts is prohibited and leads to suspension.
+            Where available, players may list collectibles for Slid Coins and propose trades, subject to the <A href="/legal/marketplace-rules">Marketplace Rules</A> and <A href="/legal/trading-rules">Trading Rules</A>. Transfers between players may be disabled in some regions or during reviews. Marketplace sales carry small fees in Slid Coins, including a small commission (currently <LiveFees field="offerPct" />) on sales completed through an accepted offer or counteroffer; the exact amount is always shown before you confirm. Arranging real-money payment for coins, collectibles or accounts is prohibited and leads to suspension.
           </p>
         ),
       },
@@ -243,19 +246,86 @@ export const LEGAL: Record<string, LegalDoc> = {
       },
       {
         id: 'buying',
-        h: 'Buying',
+        h: 'Buy Now',
         body: (
           <ul>
-            <li>Purchases are atomic: the coins leave your balance and the collectible arrives in your inventory in a single step, or nothing happens.</li>
-            <li>If the price changes after you open a listing, the purchase is stopped so you can review the new price.</li>
+            <li>Purchases are atomic: the coins leave your balance and the collectible arrives in your inventory in a single step, or nothing happens. A listing can never be sold twice.</li>
+            <li>You see the price, any fees and your total before you confirm. If the price or fees change after you open a listing, the purchase is stopped so you can review them.</li>
             <li>Completed purchases are final, except where we reverse transactions involving fraud or exploits.</li>
+          </ul>
+        ),
+      },
+      {
+        id: 'offers',
+        h: 'Offers and counteroffers',
+        body: (
+          <ul>
+            <li>You can offer less than the asking price. Offers must be at least {MIN_OFFER_PCT}% of the asking price and below it (at the asking price, use Buy Now).</li>
+            <li>One open offer per listing per buyer, and up to {MAX_OPEN_OFFERS} open offers in total. You can raise or withdraw your offer while it is open.</li>
+            <li>The seller can accept, decline or counter once per round. You can accept a counteroffer, answer it with a new amount, or walk away.</li>
+            <li>Coins are not held while an offer is open. Your balance is checked when you offer and again when the offer is accepted; if it is too low then, the sale does not happen.</li>
+            <li>Accepting is final: the sale completes immediately at the amount both of you saw, and any other open offers on that listing close. Nothing is ever charged at a different amount than the one on screen.</li>
+            <li>Offers expire 48 hours after the last change. You get a reminder a few hours before an offer that is waiting on you expires.</li>
+            <li>Offers follow the same switch as purchases and may be turned off during the beta.</li>
           </ul>
         ),
       },
       {
         id: 'fees',
         h: 'Fees',
-        body: <p>A {MARKET_FEE_PCT}% marketplace fee, in Slid Coins, is deducted from the seller’s proceeds and removed from circulation. There are no real-money fees because there is no real money.</p>,
+        body: (
+          <>
+            <p>Fees are charged in Slid Coins and removed from circulation (nobody is paid them). Current rates:</p>
+            <ul>
+              <li>
+                Buy Now sales: <LiveFees field="salePct" /> of the price, deducted from the seller’s proceeds.
+              </li>
+              <li>
+                Sales through an accepted offer or counteroffer: a very small commission of <LiveFees field="offerPct" /> of the agreed price, deducted from the seller’s proceeds. Making, raising, withdrawing, declining or countering an offer is free; the commission applies only when a sale completes.
+              </li>
+              <li>
+                Every fee is at least <LiveFees field="minFee" /> and never more than the price.
+              </li>
+              <li>
+                Buyer fee: <LiveFees field="buyerPct" /> (added to the buyer’s total only if it is above 0%).
+              </li>
+              <CategoryFees />
+            </ul>
+            <p>Rates can change. The exact fee is shown before anyone confirms, and a change never applies to a sale you already confirmed. There are no real-money fees because there is no real money.</p>
+          </>
+        ),
+      },
+      {
+        id: 'editions',
+        h: 'Editions and serial numbers',
+        body: (
+          <ul>
+            <li>Every copy gets a permanent serial number when it is pulled (for example #0042). Serial numbers never change when a copy is sold or traded, and are never reused.</li>
+            <li>Limited and Numbered editions have a fixed maximum supply (for example #0042 / 1,000). When a capped collectible runs out, its pack closes until it is updated; the pack never quietly skips the item, so published odds stay true.</li>
+          </ul>
+        ),
+      },
+      {
+        id: 'valuations',
+        h: 'Market estimates and price history',
+        body: (
+          <ul>
+            <li>Market estimates come only from completed sales: at least {VALUATION.minSales} in the last {VALUATION.lookbackDays} days, weighted toward recent sales and capped at the lowest current listing. Otherwise we show “Insufficient market data”.</li>
+            <li>Asking prices, rarity and pack odds are never used as a price. Sales flagged as suspicious are left out of estimates and charts.</li>
+            <li>Estimates are in Slid Coins and describe the slid marketplace only. They are not valuations of the real-world products collectibles depict, and nothing can be cashed out.</li>
+          </ul>
+        ),
+      },
+      {
+        id: 'integrity',
+        h: 'Fair trading',
+        body: (
+          <ul>
+            <li>Buying from yourself (including through a second account), passing the same collectible back and forth, or trading at made-up prices to move an estimate is not allowed.</li>
+            <li>Our systems flag patterns such as repeated sales between the same two players, a copy returning to a recent owner, extreme prices and brand-new accounts. A flag is reviewed by a person and is not an accusation; flagged sales are kept out of estimates while that happens.</li>
+            <li>We may restrict marketplace access, reverse transactions involving fraud or exploits, or suspend accounts.</li>
+          </ul>
+        ),
       },
       {
         id: 'reviews',

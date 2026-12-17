@@ -40,6 +40,7 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
   // One-time numbering of copies pulled before serial numbers existed.
   if (!cached.supplyReady) await initPackSupply(cached);
 
+  // Openings at once contend on the balance and on the per-collectible serial counters, so allow more retries.
   const result = await db.runTransaction(async (tx) => {
     const idem = await idempotent<OpenResult>(tx, uid, requestId, 'open');
     const packSnap = await tx.get(db.collection('packs').doc(packId));
@@ -158,7 +159,7 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
     const res: OpenResult = { cost, coins: actor.coins, packVersion: pack.version, openings };
     idem.save(res);
     return res;
-  });
+  }, { maxAttempts: 12 });
 
   if (!('duplicate' in result)) {
     for (const o of result.openings) report('opening', { openingId: o.openingId, packId, itemId: o.itemId, rarity: o.rarity, packVersion: result.packVersion });

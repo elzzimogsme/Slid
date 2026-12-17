@@ -129,6 +129,9 @@ export function serializeInv(d: FirebaseFirestore.DocumentSnapshot) {
     acquiredVia: x.acquiredVia as string,
     favorite: !!x.favorite,
     lock: (x.lock as { type: string; id: string } | null) ?? null,
+    serial: (x.serial as number | undefined) ?? null,
+    edition: (x.edition as string | undefined) ?? 'standard',
+    maxSupply: (x.maxSupply as number | undefined) ?? null,
   };
 }
 export type InvItem = ReturnType<typeof serializeInv>;

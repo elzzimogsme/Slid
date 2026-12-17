@@ -8,6 +8,8 @@ import { Button, Card, Coins, EmptyState, ErrorBox, Input, Modal, RarityBadge, S
 import { api, errMsg } from '@/lib/client/api';
 import { CATEGORIES, formatOdds } from '@/lib/catalog';
 import { RARITIES, RARITY_META, type Rarity } from '@/lib/rarity';
+import { FeeSettingsCard, FlagQueueCard, MarketOverviewCard } from './AdminMarket';
+import { EDITIONS, EDITION_LABEL, CAPPED, type Edition } from '@/lib/editions';
 
 const TOTAL = 1_000_000;
 
@@ -453,6 +455,8 @@ interface EditItem {
   image: string;
   category: string;
   description: string;
+  edition?: Edition;
+  maxSupply?: number | null;
 }
 interface AdminPack {
   id: string;
@@ -642,6 +646,7 @@ export function PacksPanel() {
                 <th className="p-2">Category</th>
                 <th className="p-2">Units (1,000,000 = 100%)</th>
                 <th className="p-2">Odds</th>
+                <th className="p-2">Edition / max supply</th>
                 <th />
               </tr>
             </thead>
@@ -681,6 +686,23 @@ export function PacksPanel() {
                     <Input className="w-32" inputMode="numeric" value={String(it.units)} onChange={(e) => setItem(idx, { units: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
                   </td>
                   <td className="p-2 font-mono text-xs">{formatOdds(it.units)}</td>
+                  <td className="p-2">
+                    <Select value={it.edition ?? 'standard'} onChange={(e) => setItem(idx, { edition: e.target.value as Edition })} aria-label="Edition">
+                      {EDITIONS.map((x) => (
+                        <option key={x} value={x}>
+                          {EDITION_LABEL[x]}
+                        </option>
+                      ))}
+                    </Select>
+                    <Input
+                      className="mt-1 w-28 text-xs"
+                      inputMode="numeric"
+                      placeholder={CAPPED.includes(it.edition ?? 'standard') ? 'required' : 'no cap'}
+                      value={it.maxSupply ? String(it.maxSupply) : ''}
+                      onChange={(e) => setItem(idx, { maxSupply: Number(e.target.value.replace(/\D/g, '')) || null })}
+                      aria-label="Max supply"
+                    />
+                  </td>
                   <td className="p-2">
                     <button onClick={() => setEdit({ ...edit, items: edit.items.filter((_, i) => i !== idx) })} className="text-muted hover:text-danger" aria-label="Remove item">
                       <Trash2 className="h-4 w-4" />
@@ -1034,6 +1056,9 @@ export function MarketPanel() {
   const side = (s: { items: { name: string }[]; coins: number }) => [...s.items.map((i) => i.name), s.coins ? `${s.coins} coins` : ''].filter(Boolean).join(', ') || 'nothing';
   return (
     <div className="space-y-4">
+      <MarketOverviewCard />
+      <FlagQueueCard />
+      <FeeSettingsCard />
       <Card className="p-4">
         <SectionTitle title={`Trade disputes (${d.disputes.length})`} />
         {d.disputes.length ? (

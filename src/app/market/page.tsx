@@ -2,18 +2,24 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Clock, Flame, Heart, Plus, Search, Sparkles, Star, Store, Tag, TrendingUp } from 'lucide-react';
+import { Activity, BarChart3, Clock, Crown, Flame, Gavel, Heart, Plus, Search, Sparkles, Star, Store, Tag, TrendingUp } from 'lucide-react';
+import { Change } from '@/components/market/MarketBits';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { ListingTile } from '@/components/market/ListingTile';
 import { P2PNotice } from '@/components/market/P2PNotice';
 import { ItemImage } from '@/components/items';
-import { Avatar, Button, EmptyState, ErrorBox, Input, PageHeader, SectionTitle, Skeleton } from '@/components/ui';
+import { Avatar, Button, Coins, EmptyState, ErrorBox, Input, PageHeader, SectionTitle, Skeleton } from '@/components/ui';
 import { api, errMsg } from '@/lib/client/api';
 import { RARITY_META, type Rarity } from '@/lib/rarity';
-import type { ListingCard } from '@/lib/types';
+import type { ListingCard, PriceRow } from '@/lib/types';
 
 interface Home {
-  totals: { active: number; sellers: number };
+  totals: { active: number; sellers: number; sales7d: number; volume7d: number };
+  newToday: number;
+  hotOffers: ListingCard[];
+  movers: ListingCard[];
+  highestValue: ListingCard[];
+  mostTraded: (PriceRow & { name: string; image: string; rarity: Rarity; listing: ListingCard | null })[];
   categories: { name: string; count: number }[];
   featured: ListingCard[];
   recent: ListingCard[];
@@ -122,19 +128,66 @@ export default function MarketPage() {
             </div>
           ) : (
             <>
-              <p className="mt-4 text-xs text-muted">
-                {d.totals.active.toLocaleString()} active listings from {d.totals.sellers.toLocaleString()} sellers
-              </p>
+              <dl className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  ['Active listings', d.totals.active.toLocaleString()],
+                  ['Sellers', d.totals.sellers.toLocaleString()],
+                  ['Sales (7 days)', d.totals.sales7d.toLocaleString()],
+                  ['Volume (7 days)', <Coins key="v" value={d.totals.volume7d} />],
+                ].map(([k, v]) => (
+                  <div key={k as string} className="rounded-xl border border-line/70 bg-card/40 px-4 py-3">
+                    <dt className="text-[11px] uppercase tracking-wider text-muted">{k}</dt>
+                    <dd className="mt-1 text-lg font-bold tabular-nums">{v}</dd>
+                  </div>
+                ))}
+              </dl>
               <Row title="Recommended for you" icon={<Heart className="h-5 w-5" />} list={d.recommended} />
               <Row title="Featured" icon={<Star className="h-5 w-5" />} list={d.featured} href="/market/search?sort=popular" />
               <Row title="Trending" icon={<TrendingUp className="h-5 w-5" />} list={d.trending} href="/market/search?sort=popular" />
-              <Row title="Recently listed" icon={<Clock className="h-5 w-5" />} list={d.recent} href="/market/search?sort=newest" />
+              <Row title={`Recently listed${d.newToday ? ` · ${d.newToday} new today` : ''}`} icon={<Clock className="h-5 w-5" />} list={d.recent} href="/market/search?sort=newest" />
+              <Row title="Hot offers" icon={<Gavel className="h-5 w-5" />} list={d.hotOffers} />
+              <Row title="Biggest price moves (7 days)" icon={<Activity className="h-5 w-5" />} list={d.movers} href="/market/search?sort=rising" />
+              <Row title="Highest value" icon={<Crown className="h-5 w-5" />} list={d.highestValue} href="/market/search?sort=value" />
+              {d.mostTraded.length > 0 && (
+                <section className="mt-10">
+                  <SectionTitle icon={<BarChart3 className="h-5 w-5" />} title="Most traded (7 days)" sub="Completed sales only. Estimates come from real sales, never from rarity." action={<Link href="/market/search?sort=volume" className="text-sm text-muted hover:text-white">See all →</Link>} />
+                  <div className="mt-4 overflow-x-auto rounded-2xl border border-line/70">
+                    <table className="w-full min-w-[560px] text-sm">
+                      <thead className="bg-card/60 text-left text-[11px] uppercase tracking-wider text-muted">
+                        <tr>
+                          <th className="px-4 py-2.5 font-medium">Collectible</th>
+                          <th className="px-4 py-2.5 text-right font-medium">Sales</th>
+                          <th className="px-4 py-2.5 text-right font-medium">Volume</th>
+                          <th className="px-4 py-2.5 text-right font-medium">Estimate</th>
+                          <th className="px-4 py-2.5 text-right font-medium">7d</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {d.mostTraded.map((t) => (
+                          <tr key={t.itemId} className="border-t border-line/60 hover:bg-white/[0.02]">
+                            <td className="px-4 py-2">
+                              <Link href={`/item/${t.itemId}`} className="flex items-center gap-2.5">
+                                <ItemImage src={t.image} alt="" rarity={t.rarity} className="h-9 w-9" />
+                                <span className="font-medium">{t.name}</span>
+                              </Link>
+                            </td>
+                            <td className="px-4 py-2 text-right tabular-nums">{t.sales7d}</td>
+                            <td className="px-4 py-2 text-right"><Coins value={t.volume7d} /></td>
+                            <td className="px-4 py-2 text-right">{t.estimate != null ? <Coins value={t.estimate} /> : <span className="text-xs text-muted">Not enough sales</span>}</td>
+                            <td className="px-4 py-2 text-right"><Change pct={t.change7d} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
             </>
           )}
           <div className="mt-10 grid gap-6 lg:grid-cols-2">
             {d.mostWanted.length > 0 && (
               <section className="rounded-2xl border border-line/70 bg-card/40 p-5">
-                <SectionTitle icon={<Flame className="h-5 w-5" />} title="Most wanted" sub="Items collectors have on their wishlists." />
+                <SectionTitle icon={<Flame className="h-5 w-5" />} title="Popular collectibles" sub="Most wishlisted by collectors." />
                 <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {d.mostWanted.slice(0, 6).map((w) => (
                     <Link key={w.itemId} href={`/market/search?q=${encodeURIComponent(w.name)}`} className="rounded-xl border border-line/70 bg-ink/50 p-2.5 hover:border-lime/40">

@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Gem, Heart, Lock, Package } from 'lucide-react';
 import { RARITY_META, type Rarity } from '@/lib/rarity';
 import { formatOdds } from '@/lib/catalog';
+import { formatSerial } from '@/lib/editions';
 import { Coins, RarityBadge, cn } from './ui';
 import { sfx } from '@/lib/client/sound';
 
@@ -82,12 +83,15 @@ export function CollectibleCard({
   count,
   selected,
   compact,
+  estimate,
 }: {
-  item: { id: string; name: string; variant?: string | null; rarity: Rarity; image: string; score: number; favorite?: boolean; lock?: { type: string } | null; packName?: string };
+  item: { id: string; name: string; variant?: string | null; rarity: Rarity; image: string; score: number; favorite?: boolean; lock?: { type: string } | null; packName?: string; serial?: number | null; maxSupply?: number | null };
   onClick?: () => void;
   count?: number;
   selected?: boolean;
   compact?: boolean;
+  /** Market estimate per copy (null = not enough sales; undefined = not shown). */
+  estimate?: number | null;
 }) {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const m = RARITY_META[item.rarity];
@@ -124,10 +128,27 @@ export function CollectibleCard({
           <div className="mt-1 flex items-center justify-between">
             <RarityBadge rarity={item.rarity} size="xs" />
             <span className="flex items-center gap-1 text-[11px] text-muted">
-              <Gem className="h-3 w-3" />
-              {item.score}
+              {item.serial && (!count || count === 1) ? (
+                <span className="tabular-nums">{formatSerial(item.serial, item.maxSupply)}</span>
+              ) : (
+                <>
+                  <Gem className="h-3 w-3" />
+                  {item.score}
+                </>
+              )}
             </span>
           </div>
+        )}
+        {!compact && estimate !== undefined && (
+          <p className="mt-1 flex items-center gap-1 text-[11px] text-muted">
+            {estimate === null ? (
+              'No market data'
+            ) : (
+              <>
+                Est. <Coins value={estimate} className="text-[11px] text-soft" iconClass="!h-3 !w-3" />
+              </>
+            )}
+          </p>
         )}
       </div>
       <div className="absolute left-2 top-2 flex gap-1">

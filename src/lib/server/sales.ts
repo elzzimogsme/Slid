@@ -175,7 +175,9 @@ export async function executeSale(tx: FirebaseFirestore.Transaction, r: SaleRequ
     },
     { merge: true },
   );
-  if (flags.length) {
+  // Every signal is kept on the transaction; a person only needs to look when a sale was left out of the estimate
+  // or several signals coincide (a brand-new account on its own is too common to review one by one).
+  if (excluded || flags.length >= 2) {
     tx.set(db().collection('suspiciousActivity').doc(`sale_${txnRef.id}`), {
       kind: 'sale', transactionId: txnRef.id, listingId: r.listingId, itemId: x.itemId, itemName: x.item.name, sellerUid: x.sellerUid,
       buyerUid: r.buyerUid, seller: seller.username, buyer: buyer.username, price: r.price, estimate, flags, excluded, status: 'open', at: ts,

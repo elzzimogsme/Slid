@@ -3,7 +3,7 @@ import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Backpack, BookOpen, CheckSquare, Eye, Gem, Heart, LayoutGrid, Layers, List, Search, Tag, Trophy, X } from 'lucide-react';
+import { Backpack, BookOpen, CheckSquare, Eye, Gem, Heart, LayoutGrid, Layers, List, Search, Tag, TrendingUp, Trophy, X } from 'lucide-react';
 import { RequireAuth } from '@/components/RequireAuth';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/Toasts';
@@ -14,7 +14,8 @@ import { api, ApiError, errMsg, newRequestId } from '@/lib/client/api';
 import { sfx } from '@/lib/client/sound';
 import { RARITIES, RARITY_META, rarityRank } from '@/lib/rarity';
 import { MARKET_FEE_PCT, MAX_PRICE } from '@/lib/limits';
-import type { InvItem } from '@/lib/types';
+import type { InvItem, PriceRow } from '@/lib/types';
+import { formatSerial } from '@/lib/editions';
 
 interface Collection {
   packId: string;
@@ -44,7 +45,8 @@ function Inventory() {
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('all');
   const [pack, setPack] = useState('all');
-  const [sort, setSort] = useState<'newest' | 'oldest' | 'rarity' | 'score' | 'score-low' | 'name'>('rarity');
+  const [sort, setSort] = useState<'newest' | 'oldest' | 'rarity' | 'score' | 'score-low' | 'name' | 'value' | 'last-sale'>('rarity');
+  const [prices, setPrices] = useState<Record<string, PriceRow> | null>(null);
   const [stack, setStack] = useState(true);
   const [view, setView] = useState<'grid' | 'list'>(() => {
     try {
@@ -64,6 +66,9 @@ function Inventory() {
     api<{ items: InvItem[] }>('/api/inventory')
       .then((d) => setItems(d.items))
       .catch((e) => setError(errMsg(e)));
+    api<{ prices: Record<string, PriceRow> }>('/api/market/prices', { auth: false })
+      .then((d) => setPrices(d.prices))
+      .catch(() => setPrices({}));
     api<{ collections: Collection[] }>('/api/collections')
       .then((d) => setCols(d.collections))
       .catch(() => setCols([]));
@@ -84,6 +89,8 @@ function Inventory() {
       if (sort === 'score') return b.score - a.score;
       if (sort === 'score-low') return a.score - b.score;
       if (sort === 'name') return a.name.localeCompare(b.name);
+      if (sort === 'value') return (prices?.[b.itemId]?.estimate ?? -1) - (prices?.[a.itemId]?.estimate ?? -1);
+      if (sort === 'last-sale') return (prices?.[b.itemId]?.lastSale ?? -1) - (prices?.[a.itemId]?.lastSale ?? -1);
       return rarityRank(b.rarity) - rarityRank(a.rarity) || a.units - b.units || (b.acquiredAt ?? 0) - (a.acquiredAt ?? 0);
     });
     if (!stack || selecting) return l.map((i) => ({ item: i, count: 1 }));
@@ -94,13 +101,15 @@ function Inventory() {
       else groups.set(i.itemId, { item: i, count: 1 });
     }
     return [...groups.values()];
-  }, [items, q, rarity, pack, sort, stack, tab, selecting]);
+  }, [items, q, rarity, pack, sort, stack, tab, selecting, prices]);
 
   const stats = useMemo(() => {
     const l = items ?? [];
     const best = [...l].sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity) || a.units - b.units)[0];
-    return { total: l.length, unique: new Set(l.map((i) => i.itemId)).size, score: l.reduce((s, i) => s + i.score, 0), best };
-  }, [items]);
+    const valued = l.filter((i) => prices?.[i.itemId]?.estimate != null);
+    const value = valued.reduce((s, i) => s + prices![i.itemId].estimate!, 0);
+    return { total: l.length, unique: new Set(l.map((i) => i.itemId)).size, score: l.reduce((s, i) => s + i.score, 0), best, value, valued: valued.length };
+  }, [items, prices]);
 
   function chooseView(v: 'grid' | 'list') {
     setView(v);
@@ -167,8 +176,13 @@ function Inventory() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="Collectibles" value={items ? stats.total.toLocaleString() : null} icon={<Layers className="h-4 w-4" />} />
+        <Stat
+          label={`Estimated value${items && prices && stats.valued < stats.total ? ` (${stats.valued} of ${stats.total} priced)` : ''}`}
+          value={items && prices ? (stats.valued ? `≈ ${stats.value.toLocaleString()} coins` : 'Not enough sales yet') : null}
+          icon={<TrendingUp className="h-4 w-4" />}
+        />
         <Stat label="Unique" value={items ? stats.unique.toLocaleString() : null} icon={<BookOpen className="h-4 w-4" />} />
         <Stat label="Collection score" value={items ? stats.score.toLocaleString() : null} icon={<Gem className="h-4 w-4" />} />
         <Stat
@@ -219,6 +233,8 @@ function Inventory() {
               </Select>
               <Select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort">
                 <option value="rarity">Rarest first</option>
+                <option value="value">Estimated value: high to low</option>
+                <option value="last-sale">Highest recent sale</option>
                 <option value="score">Score: high to low</option>
                 <option value="score-low">Score: low to high</option>
                 <option value="newest">Newest first</option>
@@ -284,13 +300,13 @@ function Inventory() {
               <motion.div layout className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
                 {filtered.slice(0, 600).map(({ item, count }) => (
                   <div key={item.id} className="relative">
-                    <CollectibleCard item={item} count={count} selected={selecting && sel.has(item.id)} onClick={() => (selecting ? toggleSel(item) : setInspect(item))} />
+                    <CollectibleCard item={item} count={count} estimate={prices ? prices[item.itemId]?.estimate ?? null : undefined} selected={selecting && sel.has(item.id)} onClick={() => (selecting ? toggleSel(item) : setInspect(item))} />
                     {selecting && <SelectDot on={sel.has(item.id)} disabled={!!item.lock} />}
                   </div>
                 ))}
               </motion.div>
             ) : (
-              <InventoryList rows={filtered.slice(0, 600)} selecting={selecting} sel={sel} onToggle={toggleSel} onOpen={setInspect} />
+              <InventoryList rows={filtered.slice(0, 600)} prices={prices} selecting={selecting} sel={sel} onToggle={toggleSel} onOpen={setInspect} />
             )}
           </div>
         </>
@@ -430,13 +446,13 @@ function SelectDot({ on, disabled }: { on: boolean; disabled: boolean }) {
   );
 }
 
-function InventoryList({ rows, selecting, sel, onToggle, onOpen }: { rows: { item: InvItem; count: number }[]; selecting: boolean; sel: Set<string>; onToggle: (i: InvItem) => void; onOpen: (i: InvItem) => void }) {
+function InventoryList({ rows, prices, selecting, sel, onToggle, onOpen }: { rows: { item: InvItem; count: number }[]; prices: Record<string, PriceRow> | null; selecting: boolean; sel: Set<string>; onToggle: (i: InvItem) => void; onOpen: (i: InvItem) => void }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-line/70">
       <div className="hidden grid-cols-[minmax(0,2.4fr)_1fr_0.8fr_1fr_auto] gap-4 bg-card/80 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted md:grid">
         <span>Collectible</span>
         <span>Rarity</span>
-        <span className="text-right">Score</span>
+        <span className="text-right">Est. value</span>
         <span>Acquired</span>
         <span className="w-[136px] text-right">Actions</span>
       </div>
@@ -460,6 +476,7 @@ function InventoryList({ rows, selecting, sel, onToggle, onOpen }: { rows: { ite
                     {count > 1 && <span className="ml-1.5 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold">×{count}</span>}
                   </p>
                   <p className="truncate text-xs text-muted">
+                    {item.serial && count === 1 ? <span className="mr-1.5 font-semibold tabular-nums text-soft">{formatSerial(item.serial, item.maxSupply)}</span> : null}
                     {item.packName}
                     {item.lock && <span className="ml-2 font-semibold text-warn">{item.lock.type === 'listing' ? 'Listed' : 'In trade'}</span>}
                     <span className="md:hidden"> · {RARITY_META[item.rarity].label}</span>
@@ -469,7 +486,10 @@ function InventoryList({ rows, selecting, sel, onToggle, onOpen }: { rows: { ite
               <div className="hidden md:block">
                 <RarityBadge rarity={item.rarity} size="xs" />
               </div>
-              <span className="hidden text-right text-sm tabular-nums md:block">{item.score.toLocaleString()}</span>
+              <span className="hidden text-right text-sm tabular-nums md:block">
+                {prices?.[item.itemId]?.estimate != null ? prices[item.itemId].estimate!.toLocaleString() : <span className="text-xs text-muted">—</span>}
+                {count > 1 && prices?.[item.itemId]?.estimate != null && <span className="block text-[11px] text-muted">each</span>}
+              </span>
               <span className="hidden text-xs text-muted md:block">
                 {timeAgo(item.acquiredAt)}
                 <span className="block text-[11px] capitalize">{item.acquiredVia === 'pack' ? 'from a pack' : item.acquiredVia === 'market' ? 'bought' : item.acquiredVia}</span>

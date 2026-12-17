@@ -3,12 +3,16 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Bookmark, ChevronLeft, Copy, Gem, Layers, Package, Share2, ShoppingBag, Sparkles, Store, Tag, TrendingUp, Users } from 'lucide-react';
+import { Bell, Bookmark, ChevronLeft, Copy, Gem, Layers, Package, Share2, ShoppingBag, Sparkles, Store, Tag, TrendingUp, Users } from 'lucide-react';
+import { PriceChart } from '@/components/market/PriceChart';
+import { Change } from '@/components/market/MarketBits';
+import { EDITION_LABEL, formatSerial, type Edition } from '@/lib/editions';
+import { VALUATION, type Valuation } from '@/lib/valuation';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/Toasts';
 import { ItemImage } from '@/components/items';
 import { ListingTile } from '@/components/market/ListingTile';
-import { Button, Card, Coins, EmptyState, ErrorBox, RarityBadge, Skeleton, cn, timeAgo } from '@/components/ui';
+import { Button, Card, Coins, EmptyState, ErrorBox, Input, Modal, RarityBadge, Skeleton, cn, timeAgo } from '@/components/ui';
 import { api, errMsg } from '@/lib/client/api';
 import { sfx } from '@/lib/client/sound';
 import { formatOdds, ODDS_TOTAL } from '@/lib/catalog';
@@ -20,13 +24,25 @@ interface Detail {
     id: string; name: string; variant: string | null; rarity: Rarity; units: number; image: string; category: string; description: string; score: number;
     packId: string; packName: string; packArt: string | null; packCost: number | null; packTheme: string | null; inPack: boolean;
   };
-  market: { listings: ListingCard[]; activeCount: number; lowest: number | null; lastSale: number | null; averageRecent: number | null; sales: { id: string; price: number; soldAt: number; seller: string }[] };
+  market: {
+    listings: ListingCard[];
+    activeCount: number;
+    lowest: number | null;
+    highestOffer: number | null;
+    lastSale: number | null;
+    averageRecent: number | null;
+    valuation: Valuation;
+    history: { price: number; at: number }[];
+    sales: { id: string; price: number; soldAt: number; seller: string; via: string }[];
+  };
   copies: number;
+  supply: { edition: Edition; maxSupply: number | null; issued: number; circulating: number; owners: number; ownersCapped: boolean; listed: number; sold: number; firstAt: number | null };
   wanted: number;
-  viewer: { wishlisted: boolean; owned: { id: string; acquiredAt: number | null; acquiredVia: string; lock: { type: string } | null }[] } | null;
+  viewer: { wishlisted: boolean; alert: number | null; owned: { id: string; serial: number | null; acquiredAt: number | null; acquiredVia: string; lock: { type: string } | null }[] } | null;
 }
 
 const VIA: Record<string, string> = { pack: 'Pulled from a pack', market: 'Bought on the marketplace', trade: 'Received in a trade', legacy: 'Carried over' };
+const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${(n / 1000).toFixed(1)}K` : n.toLocaleString());
 
 export default function ItemPage() {
   const { id } = useParams<{ id: string }>();
@@ -36,6 +52,8 @@ export default function ItemPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const ready = status === 'ready';
+  const [alertOpen, setAlertOpen] = useState(false);
+  const [alertValue, setAlertValue] = useState('');
 
   const load = useCallback(() => {
     setErr(null);
@@ -46,6 +64,21 @@ export default function ItemPage() {
   useEffect(() => {
     if (status !== 'loading') load();
   }, [load, status]);
+
+  async function saveAlert(below: number | null) {
+    if (!d?.viewer) return;
+    setBusy(true);
+    try {
+      await api('/api/market/alerts', { method: 'POST', body: { itemId: d.item.id, below } });
+      setD({ ...d, viewer: { ...d.viewer, alert: below } });
+      setAlertOpen(false);
+      toast.success(below === null ? 'Price alert removed' : 'Price alert set', below === null ? undefined : `We’ll notify you when one is listed for ${below.toLocaleString()} coins or less.`);
+    } catch (e) {
+      toast.error('Could not save the alert', errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function toggleWish() {
     if (!d?.viewer) return;
@@ -97,6 +130,7 @@ export default function ItemPage() {
     );
 
   const { item, market } = d;
+  const v = market.valuation;
   const m = RARITY_META[item.rarity];
   const owned = d.viewer?.owned ?? [];
   const listable = owned.find((o) => !o.lock);
@@ -140,7 +174,7 @@ export default function ItemPage() {
             {[
               { k: 'Drop chance', v: formatOdds(item.units), sub: `about 1 in ${Math.round(ODDS_TOTAL / item.units).toLocaleString()}`, icon: Sparkles },
               { k: 'Collection score', v: item.score.toLocaleString(), sub: 'gameplay stat', icon: Gem },
-              { k: 'In circulation', v: d.copies.toLocaleString(), sub: d.copies === 1 ? 'copy' : 'copies', icon: Layers },
+              { k: 'In circulation', v: d.copies.toLocaleString(), sub: d.supply.maxSupply ? `of ${d.supply.maxSupply.toLocaleString()} max` : d.copies === 1 ? 'copy' : 'copies', icon: Layers },
               { k: 'Wanted by', v: d.wanted.toLocaleString(), sub: d.wanted === 1 ? 'player' : 'players', icon: Users },
             ].map(({ k, v, sub, icon: I }) => (
               <div key={k} className="rounded-xl border border-line/70 bg-card/60 p-3">
@@ -154,21 +188,54 @@ export default function ItemPage() {
           </dl>
 
           <Card className="mt-4 p-4">
-            <div className="grid grid-cols-3 gap-3 text-center">
+            <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="text-[11px] text-muted">Lowest listing</p>
-                <p className="mt-1 font-bold">{market.lowest != null ? <Coins value={market.lowest} /> : <span className="text-muted">—</span>}</p>
+                <p className="text-[11px] uppercase tracking-wider text-muted">Market estimate</p>
+                {v.estimate != null ? (
+                  <p className="mt-0.5 flex items-baseline gap-2">
+                    <Coins value={v.estimate} className="text-2xl font-black" iconClass="!h-5 !w-5" />
+                    <Change pct={v.change7d} label="7-day change" className="text-xs" />
+                  </p>
+                ) : (
+                  <p className="mt-1 text-sm font-semibold text-soft">Insufficient market data</p>
+                )}
+                <p className="mt-0.5 text-[11px] text-muted">
+                  {v.estimate != null
+                    ? `From ${v.sample} recent completed sales${v.floor != null && v.salesEstimate != null && v.floor < v.salesEstimate ? ', capped at the lowest listing' : ''}.`
+                    : `Needs at least ${VALUATION.minSales} completed sales in ${VALUATION.lookbackDays} days. Never based on rarity.`}
+                </p>
               </div>
-              <div>
-                <p className="text-[11px] text-muted">Last sale</p>
-                <p className="mt-1 font-bold">{market.lastSale != null ? <Coins value={market.lastSale} /> : <span className="text-muted">—</span>}</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-muted">Avg. of last {market.sales.length || 10}</p>
-                <p className="mt-1 font-bold">{market.averageRecent != null ? <Coins value={market.averageRecent} /> : <span className="text-muted">—</span>}</p>
+              <div className="flex gap-4 text-right text-xs">
+                {[
+                  ['24h', v.change24h],
+                  ['7d', v.change7d],
+                  ['30d', v.change30d],
+                ].map(([k, c]) => (
+                  <div key={k as string}>
+                    <p className="text-[10px] uppercase text-muted">{k}</p>
+                    <Change pct={c as number | null} label={`${k} change`} />
+                  </div>
+                ))}
               </div>
             </div>
-            <p className="mt-3 text-center text-[11px] text-muted">Player prices in Slid Coins. Coins have no cash value.</p>
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-line/60 pt-3 text-xs sm:grid-cols-4">
+              {[
+                ['Lowest listing', <Coins key="a" value={market.lowest} />],
+                ['Highest offer', <Coins key="b" value={market.highestOffer} />],
+                ['Last sale', <Coins key="c" value={v.lastSale} />],
+                ['Median sale', <Coins key="d" value={v.medianPrice != null ? Math.round(v.medianPrice) : null} />],
+                ['Average sale', <Coins key="e" value={v.averagePrice} />],
+                ['Sales (7d)', <span key="f" className="font-semibold tabular-nums">{v.sales7d}</span>],
+                ['Volume (7d)', <Coins key="g" value={v.volume7d} />],
+                ['Active listings', <span key="h" className="font-semibold tabular-nums">{market.activeCount}</span>],
+              ].map(([k, val]) => (
+                <div key={k as string}>
+                  <dt className="text-[10px] uppercase tracking-wider text-muted">{k}</dt>
+                  <dd className="mt-0.5">{val}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3 text-[11px] text-muted">Slid Coins only, no cash value. Suspicious sales (round trips, repeat pairs, extreme prices) are left out of every number here.</p>
           </Card>
 
           <div className="mt-4 flex flex-wrap gap-2">
@@ -198,6 +265,17 @@ export default function ItemPage() {
                 <Bookmark className={cn('h-4 w-4', d.viewer.wishlisted && 'fill-current')} /> {d.viewer.wishlisted ? 'On wishlist' : 'Wishlist'}
               </Button>
             )}
+            {d.viewer && (
+              <Button
+                variant={d.viewer.alert != null ? 'blue' : 'outline'}
+                onClick={() => {
+                  setAlertValue(String(d.viewer!.alert ?? (v.estimate ? Math.max(1, Math.round(v.estimate * 0.9)) : market.lowest ?? '')));
+                  setAlertOpen(true);
+                }}
+              >
+                <Bell className={cn('h-4 w-4', d.viewer.alert != null && 'fill-current')} /> {d.viewer.alert != null ? `Alert ≤ ${d.viewer.alert.toLocaleString()}` : 'Price alert'}
+              </Button>
+            )}
             <Button variant="ghost" onClick={share}>
               {typeof navigator !== 'undefined' && 'share' in navigator ? <Share2 className="h-4 w-4" /> : <Copy className="h-4 w-4" />} Share
             </Button>
@@ -212,7 +290,10 @@ export default function ItemPage() {
                 <ul className="mt-2 space-y-1.5">
                   {owned.slice(0, 6).map((o) => (
                     <li key={o.id} className="flex items-center justify-between gap-3 rounded-lg bg-ink/50 px-3 py-2 text-sm">
-                      <span className="text-soft">{VIA[o.acquiredVia] ?? o.acquiredVia}</span>
+                      <span className="text-soft">
+                        {o.serial ? <span className="mr-2 font-semibold tabular-nums text-white">{formatSerial(o.serial, d.supply.maxSupply)}</span> : null}
+                        {VIA[o.acquiredVia] ?? o.acquiredVia}
+                      </span>
                       <span className="flex items-center gap-2 text-xs text-muted">
                         {o.lock && <span className="rounded bg-warn/15 px-1.5 py-0.5 font-semibold text-warn">{o.lock.type === 'listing' ? 'Listed' : 'In trade'}</span>}
                         {timeAgo(o.acquiredAt)}
@@ -250,24 +331,22 @@ export default function ItemPage() {
         )}
       </section>
 
-      {/* Sales history */}
+      {/* Price history */}
       <section className="mt-12">
         <h2 className="flex items-center gap-2 text-xl font-bold">
-          <TrendingUp className="h-5 w-5 text-sky" /> Recent sales
+          <TrendingUp className="h-5 w-5 text-sky" /> Price history
         </h2>
-        {market.sales.length ? (
-          <Card className="mt-4 overflow-hidden">
-            <div className="flex h-28 items-end gap-1.5 border-b border-line/60 px-4 pb-3 pt-4">
-              {[...market.sales].reverse().map((s) => {
-                const max = Math.max(...market.sales.map((x) => x.price));
-                return <div key={s.id} className="flex-1 rounded-t-md bg-gradient-to-t from-sky/40 to-sky" style={{ height: `${Math.max(8, (s.price / max) * 100)}%` }} title={`${s.price.toLocaleString()} coins · ${timeAgo(s.soldAt)}`} />;
-              })}
-            </div>
+        <Card className="mt-4 p-4">
+          <PriceChart history={market.history} />
+        </Card>
+        {market.sales.length > 0 && (
+          <Card className="mt-3 overflow-hidden">
             <ul className="divide-y divide-line/60">
               {market.sales.map((s) => (
                 <li key={s.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
                   <span className="text-muted">
                     Sold by <Link href={`/u/${s.seller}`} className="text-soft hover:text-white">{s.seller}</Link>
+                    {s.via === 'offer' && <span className="ml-1.5 text-xs">via offer</span>}
                   </span>
                   <span className="flex items-center gap-4">
                     <span className="text-xs text-muted">{timeAgo(s.soldAt)}</span>
@@ -277,10 +356,58 @@ export default function ItemPage() {
               ))}
             </ul>
           </Card>
-        ) : (
-          <p className="mt-3 text-sm text-muted">No completed sales yet.</p>
         )}
       </section>
+
+      {/* Supply */}
+      <section className="mt-12">
+        <h2 className="flex items-center gap-2 text-xl font-bold">
+          <Layers className="h-5 w-5 text-warn" /> Supply
+          <span className="text-sm font-medium text-muted">{EDITION_LABEL[d.supply.edition] ?? 'Standard'}</span>
+        </h2>
+        <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            ['Copies issued', compact(d.supply.issued), d.supply.maxSupply ? `cap ${d.supply.maxSupply.toLocaleString()}` : 'no cap'],
+            ['In circulation', compact(d.supply.circulating), 'owned by players'],
+            ['Unique owners', `${compact(d.supply.owners)}${d.supply.ownersCapped ? '+' : ''}`, 'players'],
+            ['Listed now', compact(d.supply.listed), 'on the marketplace'],
+            ['Sold', compact(d.supply.sold), 'completed sales'],
+            ['First pulled', d.supply.firstAt ? new Date(d.supply.firstAt).toLocaleDateString() : '—', d.supply.firstAt ? timeAgo(d.supply.firstAt) : 'not yet'],
+          ].map(([k, val, sub]) => (
+            <div key={k} className="rounded-xl border border-line/70 bg-card/60 p-3">
+              <dt className="text-[11px] text-muted">{k}</dt>
+              <dd className="mt-1 text-lg font-bold tabular-nums">{val}</dd>
+              <dd className="text-[11px] text-muted">{sub}</dd>
+            </div>
+          ))}
+        </dl>
+        {d.supply.maxSupply && (
+          <div className="mt-3">
+            <div className="h-2 overflow-hidden rounded-full bg-card-2">
+              <div className="h-full rounded-full bg-warn" style={{ width: `${Math.min(100, (d.supply.issued / d.supply.maxSupply) * 100)}%` }} />
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              {d.supply.issued.toLocaleString()} of {d.supply.maxSupply.toLocaleString()} issued. When the cap is reached the pack closes instead of skipping this collectible, so the published odds always stay true.
+            </p>
+          </div>
+        )}
+        <p className="mt-3 text-xs text-muted">Every copy has a permanent serial number in the order it was pulled. Serial numbers are never reused.</p>
+      </section>
+
+      <Modal open={alertOpen} onClose={() => setAlertOpen(false)} title="Price alert">
+        <p className="text-sm text-soft">Get one notification when {item.name} is listed at or below your price (at most once every 6 hours).</p>
+        <Input className="mt-3" value={alertValue} onChange={(e) => setAlertValue(e.target.value.replace(/\D/g, '').slice(0, 7))} inputMode="numeric" aria-label="Alert price in Slid Coins" />
+        <div className="mt-4 flex gap-2">
+          {d.viewer?.alert != null && (
+            <Button variant="ghost" onClick={() => saveAlert(null)} loading={busy}>
+              Remove
+            </Button>
+          )}
+          <Button variant="primary" className="flex-1" disabled={!Number(alertValue)} loading={busy} onClick={() => saveAlert(Number(alertValue))}>
+            Save alert
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

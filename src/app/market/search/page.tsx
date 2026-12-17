@@ -10,6 +10,7 @@ import { Button, EmptyState, ErrorBox, Input, PageHeader, Select, Skeleton, cn, 
 import { api, errMsg } from '@/lib/client/api';
 import { CATEGORIES } from '@/lib/catalog';
 import { RARITIES, RARITY_META } from '@/lib/rarity';
+import { EDITIONS, EDITION_LABEL } from '@/lib/editions';
 import type { ListingCard } from '@/lib/types';
 
 interface Query {
@@ -17,13 +18,25 @@ interface Query {
   rarity: string[];
   category: string;
   pack: string;
+  edition: string;
   min: string;
   max: string;
   sort: string;
   page: number;
 }
-const EMPTY: Query = { q: '', rarity: [], category: '', pack: '', min: '', max: '', sort: 'newest', page: 0 };
-const SORTS = { newest: 'Newest', cheapest: 'Price: low to high', priciest: 'Price: high to low', popular: 'Most popular', rarity: 'Rarest', score: 'Highest score' };
+const EMPTY: Query = { q: '', rarity: [], category: '', pack: '', edition: '', min: '', max: '', sort: 'newest', page: 0 };
+const SORTS = {
+  newest: 'Newest',
+  cheapest: 'Price: low to high',
+  priciest: 'Price: high to low',
+  value: 'Highest market estimate',
+  volume: 'Most traded (7 days)',
+  rising: 'Biggest increase (7 days)',
+  falling: 'Biggest decrease (7 days)',
+  popular: 'Most popular',
+  rarity: 'Rarest',
+  score: 'Highest score',
+};
 
 function toParams(q: Query) {
   const p = new URLSearchParams();
@@ -31,6 +44,7 @@ function toParams(q: Query) {
   if (q.rarity.length) p.set('rarity', q.rarity.join(','));
   if (q.category) p.set('category', q.category);
   if (q.pack) p.set('pack', q.pack);
+  if (q.edition) p.set('edition', q.edition);
   if (q.min) p.set('min', q.min);
   if (q.max) p.set('max', q.max);
   if (q.sort !== 'newest') p.set('sort', q.sort);
@@ -38,7 +52,7 @@ function toParams(q: Query) {
   return p;
 }
 function fromParams(sp: URLSearchParams): Query {
-  return { q: sp.get('q') ?? '', rarity: sp.get('rarity')?.split(',').filter(Boolean) ?? [], category: sp.get('category') ?? '', pack: sp.get('pack') ?? '', min: sp.get('min') ?? '', max: sp.get('max') ?? '', sort: sp.get('sort') ?? 'newest', page: Number(sp.get('page')) || 0 };
+  return { q: sp.get('q') ?? '', rarity: sp.get('rarity')?.split(',').filter(Boolean) ?? [], category: sp.get('category') ?? '', pack: sp.get('pack') ?? '', edition: sp.get('edition') ?? '', min: sp.get('min') ?? '', max: sp.get('max') ?? '', sort: sp.get('sort') ?? 'newest', page: Number(sp.get('page')) || 0 };
 }
 
 export default function MarketSearch() {
@@ -108,6 +122,17 @@ export default function MarketSearch() {
           <option value="">All categories</option>
           {CATEGORIES.map((c) => (
             <option key={c}>{c}</option>
+          ))}
+        </Select>
+      </div>
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Edition</p>
+        <Select value={q.edition} onChange={(e) => set({ edition: e.target.value })} className="w-full" aria-label="Edition">
+          <option value="">All editions</option>
+          {EDITIONS.map((e) => (
+            <option key={e} value={e}>
+              {EDITION_LABEL[e]}
+            </option>
           ))}
         </Select>
       </div>

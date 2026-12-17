@@ -120,7 +120,10 @@ export function publicPack(p: PackDoc) {
     version: p.version,
     opens: p.opens ?? 0,
     published: p.published,
-    items: p.items.map((i) => ({ id: i.id, name: i.name, variant: i.variant ?? null, rarity: i.rarity, units: i.units, image: i.image, category: i.category, description: i.description, score: i.score })),
+    items: p.items.map((i) => ({
+      id: i.id, name: i.name, variant: i.variant ?? null, rarity: i.rarity, units: i.units, image: i.image, category: i.category, description: i.description, score: i.score,
+      ...(i.edition ? { edition: i.edition } : {}), ...(i.maxSupply ? { maxSupply: i.maxSupply } : {}),
+    })),
   };
 }
 export type PublicPack = ReturnType<typeof publicPack>;

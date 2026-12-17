@@ -3,19 +3,24 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Bookmark, ChevronLeft, Eye, Heart, Pause, Play, ShieldCheck, Star, Tag, Trash2, X } from 'lucide-react';
+import { Bookmark, ChevronLeft, Eye, Gavel, Heart, History, Pause, Play, ShieldCheck, Star, Tag, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/Toasts';
 import { ItemImage } from '@/components/items';
 import { ListingTile } from '@/components/market/ListingTile';
 import { P2PNotice } from '@/components/market/P2PNotice';
+import { Change, FeeBreakdown, OfferDialog, SerialTag, useFees } from '@/components/market/MarketBits';
+import { MyOfferCard, OffersReceived, type ReceivedOffer } from '@/components/market/OffersPanel';
 import { ReportButton } from '@/components/social/Report';
 import { Avatar, Button, Coins, EmptyState, Input, Modal, RarityBadge, Skeleton, Textarea, timeAgo } from '@/components/ui';
 import { api, ApiError, errMsg, newRequestId } from '@/lib/client/api';
 import { sfx } from '@/lib/client/sound';
 import { formatOdds } from '@/lib/catalog';
+import { computeFees, type FeeConfig } from '@/lib/fees';
+import { EDITION_LABEL, formatSerial, type Edition } from '@/lib/editions';
+import { routeSearch } from '@/lib/client/route';
 import { RARITY_META } from '@/lib/rarity';
-import type { ListingCard, MiniProfile } from '@/lib/types';
+import type { ListingCard, MiniProfile, OfferView, PriceRow } from '@/lib/types';
 
 interface Detail {
   listing: ListingCard & { description?: string; wanted: string[]; buyer: { username: string } | null; transactionId: string | null };
@@ -26,7 +31,13 @@ interface Detail {
   isOwner: boolean;
   similar: ListingCard[];
   feePct: number;
+  fees: FeeConfig;
+  copy: { serial: number | null; edition: Edition; maxSupply: number | null; history: { via: string; at: number; price: number | null }[] } | null;
+  market: PriceRow | null;
+  offers: { summary: { open: number; highest: number | null }; mine: OfferView | null; received: ReceivedOffer[] | null };
 }
+
+const VIA_LABEL: Record<string, string> = { pack: 'Pulled from a pack', market: 'Bought on the marketplace', offer: 'Sold through an offer', trade: 'Traded', admin: 'Granted by staff' };
 
 export default function ListingPage() {
   const { id } = useParams<{ id: string }>();
@@ -40,6 +51,9 @@ export default function ListingPage() {
   const [price, setPrice] = useState('');
   const [desc, setDesc] = useState('');
   const [review, setReview] = useState<{ rating: number; text: string } | null>(null);
+  const [offerOpen, setOfferOpen] = useState(false);
+  const liveFees = useFees();
+  const actionDone = useRef(false);
   const reqId = useRef<string | null>(null);
   const ready = status === 'ready';
   const p2p = !!me?.flags.p2pTransfers;
@@ -56,13 +70,26 @@ export default function ListingPage() {
   useEffect(() => {
     if (status !== 'loading') load();
   }, [load, status]);
+  // Buy Now / Make Offer shortcuts from listing cards (#/market/listing/x?action=buy).
+  useEffect(() => {
+    if (!d || actionDone.current) return;
+    const action = new URLSearchParams(routeSearch()).get('action');
+    const tab = new URLSearchParams(routeSearch()).get('tab');
+    actionDone.current = true;
+    if (tab === 'offers') setTimeout(() => document.getElementById('offers')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+    if (!action || d.isOwner || d.listing.status !== 'active') return;
+    if (!ready) return toast.info('Sign in to buy or make offers');
+    if (action === 'buy') setBuy(true);
+    if (action === 'offer' && !d.offers.mine) setOfferOpen(true);
+  }, [d, ready, toast]);
 
   async function purchase() {
     if (!d) return;
     setBusy('buy');
     reqId.current ??= newRequestId();
     try {
-      const r = await api<{ coins: number; transactionId: string }>(`/api/market/listings/${id}/buy`, { method: 'POST', body: { price: d.listing.price, requestId: reqId.current } });
+      const total = computeFees(d.listing.price, { via: 'buy', category: d.listing.item.category }, d.fees).buyerTotal;
+      const r = await api<{ coins: number; transactionId: string }>(`/api/market/listings/${id}/buy`, { method: 'POST', body: { price: d.listing.price, total, requestId: reqId.current } });
       reqId.current = null;
       setCoins(r.coins);
       sfx.coin();
@@ -72,7 +99,7 @@ export default function ListingPage() {
       load();
     } catch (e) {
       if (!(e instanceof ApiError) || e.code !== 'offline') reqId.current = null;
-      if (e instanceof ApiError && e.code === 'price_changed') load();
+      if (e instanceof ApiError && (e.code === 'price_changed' || e.code === 'fees_changed')) load();
       toast.error('Purchase failed', errMsg(e));
     } finally {
       setBusy(null);
@@ -136,8 +163,13 @@ export default function ListingPage() {
 
   const l = d.listing;
   const m = RARITY_META[l.item.rarity];
-  const fee = Math.floor((l.price * d.feePct) / 100);
+  const fees = d.fees ?? liveFees;
+  const quote = computeFees(l.price, { via: 'buy', category: l.item.category }, fees ?? undefined);
   const canBuy = ready && !d.isOwner && l.status === 'active' && p2p;
+  const myOffer = d.offers?.mine ?? null;
+  const myOpenOffer = myOffer && (myOffer.status === 'pending' || myOffer.status === 'countered') ? myOffer : null;
+  const serial = formatSerial(d.copy?.serial ?? l.item.serial, d.copy?.maxSupply ?? l.item.maxSupply);
+  const edition = d.copy?.edition ?? l.item.edition ?? 'standard';
   const iBought = l.status === 'sold' && l.buyer?.username === me?.profile?.username;
 
   return (
@@ -154,16 +186,55 @@ export default function ListingPage() {
         <div>
           <RarityBadge rarity={l.item.rarity} />
           <h1 className="mt-2 text-3xl font-black tracking-tight">{l.item.name}</h1>
+          {(serial || edition !== 'standard') && (
+            <p className="mt-1 text-sm font-semibold text-soft">
+              {serial && <span className="tabular-nums">Edition {serial}</span>}
+              {serial && edition !== 'standard' && ' · '}
+              {edition !== 'standard' && <span className="text-warn">{EDITION_LABEL[edition]}</span>}
+            </p>
+          )}
           <p className="mt-1 text-sm text-muted">
             From{' '}
             <Link href={`/packs/${l.item.packId}`} className="text-soft hover:underline">
               {l.item.packName}
             </Link>{' '}
-            · {formatOdds(l.item.units)} pull chance · score {l.item.score}
+            · {formatOdds(l.item.units)} pull chance ·{' '}
+            <Link href={`/item/${l.item.itemId}`} className="text-soft hover:underline">
+              market history
+            </Link>
           </p>
           <div className="mt-5 rounded-2xl border border-line/70 bg-card/50 p-5">
-            <p className="text-xs uppercase tracking-wider text-muted">Price</p>
-            <Coins value={l.price} className="mt-1 text-3xl font-black" iconClass="!h-7 !w-7" />
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs uppercase tracking-wider text-muted">{l.status === 'sold' ? 'Sold for' : 'Asking price'}</p>
+                <Coins value={l.status === 'sold' ? l.soldPrice ?? l.price : l.price} className="mt-1 text-3xl font-black" iconClass="!h-7 !w-7" />
+              </div>
+              {d.offers?.summary.open ? (
+                <p className="text-right text-xs text-muted">
+                  <Gavel className="mr-1 inline h-3.5 w-3.5 text-sky" />
+                  {d.offers.summary.open} open offer{d.offers.summary.open === 1 ? '' : 's'}
+                  {d.offers.summary.highest !== null && (
+                    <>
+                      <br />
+                      highest <Coins value={d.offers.summary.highest} className="text-xs" iconClass="!h-3 !w-3" />
+                    </>
+                  )}
+                </p>
+              ) : null}
+            </div>
+            <dl className="mt-4 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              {[
+                ['Market estimate', d.market?.estimate != null ? <Coins key="e" value={d.market.estimate} className="text-sm" /> : <span key="e" className="text-muted">Insufficient data</span>],
+                ['Lowest listing', <Coins key="f" value={d.market?.floor ?? null} className="text-sm" />],
+                ['Last sale', <Coins key="l" value={d.market?.lastSale ?? null} className="text-sm" />],
+                ['7-day change', <Change key="c" pct={d.market?.change7d} className="text-sm" />],
+              ].map(([k, v]) => (
+                <div key={k as string} className="rounded-lg bg-ink/50 px-2.5 py-2">
+                  <dt className="text-[10px] uppercase tracking-wider text-muted">{k}</dt>
+                  <dd className="mt-0.5">{v}</dd>
+                </div>
+              ))}
+            </dl>
             {d.isOwner ? (
               <div className="mt-4 flex flex-wrap gap-2">
                 {l.status === 'active' || l.status === 'paused' ? (
@@ -185,13 +256,21 @@ export default function ListingPage() {
             ) : l.status === 'active' ? (
               <div className="mt-4 space-y-3">
                 {ready ? (
-                  <Button variant="primary" size="lg" className="w-full" disabled={!canBuy} onClick={() => setBuy(true)}>
-                    {p2p ? 'Buy now' : 'Purchases not yet available'}
-                  </Button>
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button variant="primary" size="lg" className="w-full" disabled={!canBuy} onClick={() => setBuy(true)}>
+                        {p2p ? 'Buy now' : 'Buying is off'}
+                      </Button>
+                      <Button variant="secondary" size="lg" className="w-full" disabled={!canBuy || !!myOpenOffer} onClick={() => setOfferOpen(true)}>
+                        <Gavel className="h-4 w-4" /> Make offer
+                      </Button>
+                    </div>
+                    {myOffer && fees && <MyOfferCard offer={myOffer} fees={fees} onRaise={() => setOfferOpen(true)} onChanged={load} />}
+                  </>
                 ) : (
                   <Link href={`/auth?next=/market/listing/${id}`}>
                     <Button variant="primary" size="lg" className="w-full">
-                      Sign in to buy
+                      Sign in to buy or make an offer
                     </Button>
                   </Link>
                 )}
@@ -245,6 +324,42 @@ export default function ListingPage() {
         </div>
       </div>
 
+      {d.isOwner && d.offers?.received && fees && (
+        <section id="offers" className="mt-10 scroll-mt-20">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <Gavel className="h-5 w-5 text-sky" /> Offers received
+            <span className="text-sm font-normal text-muted">({d.offers.received.length})</span>
+          </h2>
+          <p className="mt-1 text-xs text-muted">Best offer first. Accepting sells immediately at that price ({fees.offerPct}% offer fee). Offers you leave unanswered expire after 48 hours.</p>
+          <div className="mt-4">
+            <OffersReceived offers={d.offers.received} ask={l.price} fees={fees} canAct={p2p && l.status === 'active'} onChanged={load} />
+          </div>
+        </section>
+      )}
+
+      {d.copy && d.copy.history.length > 0 && (
+        <section className="mt-10">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <History className="h-5 w-5 text-muted" /> This copy’s history
+          </h2>
+          <ol className="mt-4 space-y-0 border-l border-line pl-4">
+            {d.copy.history.map((h, i) => (
+              <li key={i} className="relative pb-3 text-sm">
+                <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-ink" style={{ background: i === 0 ? '#b7f532' : '#3a4a59' }} />
+                <span className="text-soft">{VIA_LABEL[h.via] ?? h.via}</span>
+                {h.price != null && (
+                  <>
+                    {' '}for <Coins value={h.price} className="text-sm" />
+                  </>
+                )}
+                <span className="ml-2 text-xs text-muted">{h.at ? new Date(h.at).toLocaleDateString() : 'before histories were recorded'}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="text-xs text-muted">Owners stay anonymous here. Serial numbers never change when a copy changes hands.</p>
+        </section>
+      )}
+
       {d.similar.length > 0 && (
         <section className="mt-12">
           <h2 className="text-lg font-bold">Similar listings</h2>
@@ -264,26 +379,37 @@ export default function ListingPage() {
             <p className="text-xs text-muted">from {l.seller.username}</p>
           </div>
         </div>
-        <dl className="mt-4 space-y-2 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-muted">Price</dt>
-            <dd><Coins value={l.price} /></dd>
-          </div>
-          <div className="flex justify-between">
-            <dt className="text-muted">Your balance after</dt>
-            <dd><Coins value={(coins ?? 0) - l.price} /></dd>
-          </div>
-          <p className="text-xs text-muted">The seller receives {(l.price - fee).toLocaleString()} coins after the {d.feePct}% marketplace fee. Purchases are final.</p>
-        </dl>
+        {fees && <FeeBreakdown className="mt-4" price={l.price} via="buy" category={l.item.category} fees={fees} role="buyer" />}
+        <div className="mt-2 flex justify-between text-sm">
+          <span className="text-muted">Your balance after</span>
+          <Coins value={(coins ?? 0) - quote.buyerTotal} />
+        </div>
+        <p className="mt-3 text-xs text-muted">Purchases are final. The collectible moves to your inventory the moment you confirm, and it can never be sold to two people.</p>
         <div className="mt-5 flex gap-2">
           <Button variant="ghost" className="flex-1" onClick={() => setBuy(false)}>
             Cancel
           </Button>
-          <Button variant="primary" className="flex-1" loading={busy === 'buy'} disabled={(coins ?? 0) < l.price} onClick={purchase}>
-            {(coins ?? 0) < l.price ? 'Not enough coins' : 'Confirm'}
+          <Button variant="primary" className="flex-1" loading={busy === 'buy'} disabled={(coins ?? 0) < quote.buyerTotal} onClick={purchase}>
+            {(coins ?? 0) < quote.buyerTotal ? 'Not enough coins' : `Pay ${quote.buyerTotal.toLocaleString()}`}
           </Button>
         </div>
       </Modal>
+
+      {fees && (
+        <OfferDialog
+          open={offerOpen}
+          onClose={() => setOfferOpen(false)}
+          listing={l}
+          fees={fees}
+          balance={coins ?? 0}
+          existing={myOpenOffer}
+          estimate={d.market?.estimate ?? null}
+          onDone={(msg) => {
+            toast.success(msg, 'The seller has been notified.');
+            load();
+          }}
+        />
+      )}
 
       <Modal open={edit} onClose={() => setEdit(false)} title="Edit listing">
         <label className="text-xs text-muted">Price (Slid Coins)</label>

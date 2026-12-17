@@ -5,8 +5,10 @@ import { fail, idempotent, rateLimit, requireP2P } from './http';
 import { getActiveQuests, getItemIndex } from './catalog';
 import { loadActor, notifyUser, recordUniqueEvent } from './effects';
 import { executeSale, ownerHistory } from './sales';
+import { median } from '@/lib/valuation';
 import { getFeeConfig } from './fees';
 import { priceTable, type PriceRow } from './prices';
+import { checkAlerts } from './alerts';
 import { closeOffersIn, invalidateOfferCache, listingOffers, openOfferIndex } from './offers';
 import { getProfiles, isBlockedEither, listingCard, mini, resolveUser } from './social';
 import { moderateText } from '@/lib/moderation';
@@ -91,7 +93,15 @@ export async function createListing(
   });
   // Wishlist alerts: tell players who want this collectible (sellers only ever see a count).
   void notifyWishlisters(uid, result.id).catch((e) => console.warn('wishlist notify failed', e));
+  void runAlerts(result.id).catch((e) => console.warn('price alerts failed', e));
   return result;
+}
+
+async function runAlerts(listingId: string) {
+  const l = await db().collection('marketListings').doc(listingId).get();
+  if (!l.exists || l.data()!.status !== 'active') return;
+  const x = l.data()!;
+  await checkAlerts({ id: listingId, itemId: x.itemId, price: x.price, sellerUid: x.sellerUid, name: x.item.name, image: x.item.image });
 }
 
 async function notifyWishlisters(sellerUid: string, listingId: string) {
@@ -145,6 +155,7 @@ export async function updateListing(uid: string, listingId: string, input: { pri
     tx.update(ref, patch);
     return { res: { id: listingId, ...('status' in patch ? { status: patch.status } : {}) }, closed, name: x.item.name as string };
   });
+  if (input.price !== undefined || input.status === 'active') void runAlerts(listingId).catch(() => {});
   if (out.closed.length) {
     invalidateOfferCache();
     await Promise.all(
@@ -460,6 +471,7 @@ export async function listingDetail(viewer: string | null, listingId: string) {
     feePct: fees.salePct,
     fees,
     copy: copyFacts(inv),
+    market: (await marketPrices([x.itemId]))[x.itemId] ?? null,
     offers: await listingOffers(viewer, listingId, x.sellerUid),
   };
 }
@@ -477,17 +489,52 @@ function copyFacts(inv: FirebaseFirestore.DocumentSnapshot) {
 }
 
 export async function myListings(uid: string) {
-  const s = await db().collection('marketListings').where('sellerUid', '==', uid).orderBy('createdAt', 'desc').limit(100).get();
-  const txns = await db().collection('marketTransactions').where('participants', 'array-contains', uid).orderBy('at', 'desc').limit(50).get();
-  const favs = await db().collection('favorites').where('uid', '==', uid).limit(100).get();
+  const [s, txns, favs, offerData] = await Promise.all([
+    db().collection('marketListings').where('sellerUid', '==', uid).orderBy('createdAt', 'desc').limit(200).get(),
+    db().collection('marketTransactions').where('participants', 'array-contains', uid).orderBy('at', 'desc').limit(500).get(),
+    db().collection('favorites').where('uid', '==', uid).limit(100).get(),
+    (await import('./offers')).myOffers(uid),
+  ]);
   const favListings = favs.docs.length ? await db().getAll(...favs.docs.map((f) => db().collection('marketListings').doc(f.data().listingId))) : [];
+  const transactions = txns.docs.map((d) => {
+    const t = d.data();
+    const role = t.buyerUid === uid ? 'buyer' : 'seller';
+    return {
+      id: d.id, role, item: t.item, price: t.price, fee: t.fee, via: (t.via as string) ?? 'buy', serial: t.serial ?? null,
+      buyerTotal: t.buyerTotal ?? t.price, proceeds: t.sellerProceeds ?? t.price - t.fee, at: t.at.toMillis(), reviewed: !!t.reviewed, listingId: t.listingId,
+    };
+  });
+  const sales = transactions.filter((t) => t.role === 'seller');
+  const buys = transactions.filter((t) => t.role === 'buyer');
+  const listings = s.docs.map((d) => ({ ...listingCard(d), description: d.data().description }));
+  const sold = listings.filter((l) => l.status === 'sold' && l.soldAt && l.createdAt);
+  const active = listings.filter((l) => l.status === 'active');
+  const isOpen = (st: string) => st === 'pending' || st === 'countered';
   return {
-    listings: s.docs.map((d) => ({ ...listingCard(d), description: d.data().description })),
-    transactions: txns.docs.map((d) => ({
-      id: d.id, role: d.data().buyerUid === uid ? 'buyer' : 'seller', item: d.data().item, price: d.data().price, fee: d.data().fee,
-      at: d.data().at.toMillis(), reviewed: !!d.data().reviewed, listingId: d.data().listingId,
-    })),
+    listings: await enrich(listings),
+    transactions: transactions.slice(0, 100),
     favorites: favListings.filter((d) => d.exists).map(listingCard),
+    offers: offerData,
+    seller: {
+      active: active.length,
+      paused: listings.filter((l) => l.status === 'paused').length,
+      views: active.reduce((a, l) => a + l.views, 0),
+      favorites: active.reduce((a, l) => a + l.favorites, 0),
+      sales: sales.length,
+      revenue: sales.reduce((a, t) => a + t.proceeds, 0),
+      feesPaid: sales.reduce((a, t) => a + t.fee, 0),
+      averageSale: sales.length ? Math.round(sales.reduce((a, t) => a + t.price, 0) / sales.length) : null,
+      medianHoursToSell: sold.length ? Math.round((median(sold.map((l) => (l.soldAt! - l.createdAt!) / 3600_000)) ?? 0) * 10) / 10 : null,
+      offersWaiting: offerData.received.filter((o) => o.status === 'pending' && o.expiresAt > Date.now()).length,
+      viaOffers: sales.filter((t) => t.via === 'offer').length,
+    },
+    buyer: {
+      purchases: buys.length,
+      spent: buys.reduce((a, t) => a + t.buyerTotal, 0),
+      openOffers: offerData.made.filter((o) => isOpen(o.status)).length,
+      countersWaiting: offerData.made.filter((o) => o.status === 'countered').length,
+      favorites: favs.size,
+    },
   };
 }
 

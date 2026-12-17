@@ -2,7 +2,9 @@
 import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { Bookmark, Heart, Plus, Receipt, Star, Store, Trash2 } from 'lucide-react';
+import { Bell, Bookmark, Gavel, Heart, LayoutDashboard, Plus, Receipt, Star, Store, Trash2 } from 'lucide-react';
+import { AlertsList, BuyerOverview, OfferRows, SellerOverview, type Alert, type BuyerStats, type SellerStats } from '@/components/market/Dashboards';
+import { formatSerial } from '@/lib/editions';
 import { RequireAuth } from '@/components/RequireAuth';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/Toasts';
@@ -12,7 +14,7 @@ import { P2PNotice } from '@/components/market/P2PNotice';
 import { ReviewDialog } from '@/components/market/ReviewDialog';
 import { Button, Card, Coins, EmptyState, ErrorBox, PageHeader, RarityBadge, Skeleton, Tabs, cn, timeAgo } from '@/components/ui';
 import { api, errMsg } from '@/lib/client/api';
-import type { ListingCard } from '@/lib/types';
+import type { ListingCard, OfferView } from '@/lib/types';
 import type { Rarity } from '@/lib/rarity';
 
 interface Txn {
@@ -21,6 +23,10 @@ interface Txn {
   item: { name: string; image: string; rarity: Rarity };
   price: number;
   fee: number;
+  via: string;
+  serial: number | null;
+  buyerTotal: number;
+  proceeds: number;
   at: number;
   reviewed: boolean;
   listingId: string;
@@ -29,6 +35,9 @@ interface Mine {
   listings: (ListingCard & { description?: string })[];
   transactions: Txn[];
   favorites: ListingCard[];
+  offers: { made: OfferView[]; received: OfferView[] };
+  seller: SellerStats;
+  buyer: BuyerStats;
 }
 interface Wish {
   itemId: string;
@@ -40,7 +49,8 @@ interface Wish {
   wantedBy: number;
   listings: number;
 }
-type Tab = 'listings' | 'history' | 'favorites' | 'wishlist';
+type Tab = 'overview' | 'listings' | 'offers' | 'history' | 'favorites' | 'wishlist' | 'alerts';
+const TABS: Tab[] = ['overview', 'listings', 'offers', 'history', 'favorites', 'wishlist', 'alerts'];
 
 export default function MyMarketPage() {
   return (
@@ -53,7 +63,9 @@ export default function MyMarketPage() {
 function MyMarket() {
   const { me } = useAuth();
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>('listings');
+  const [tab, setTab] = useState<Tab>('overview');
+  const [alerts, setAlerts] = useState<Alert[] | null>(null);
+  const [offerSide, setOfferSide] = useState<'received' | 'made'>('received');
   const [d, setD] = useState<Mine | null>(null);
   const [wish, setWish] = useState<Wish[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,17 +74,19 @@ function MyMarket() {
 
   const load = useCallback(() => {
     setError(null);
-    Promise.all([api<Mine>('/api/market/mine'), api<{ items: Wish[] }>('/api/wishlist')])
-      .then(([m, w]) => {
+    Promise.all([api<Mine>('/api/market/mine'), api<{ items: Wish[] }>('/api/wishlist'), api<{ alerts: Alert[] }>('/api/market/alerts')])
+      .then(([m, w, a]) => {
         setD(m);
         setWish(w.items);
+        setAlerts(a.alerts);
       })
       .catch((e) => setError(errMsg(e)));
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
     const t = new URLSearchParams(routeSearch()).get('tab');
-    if (t === 'history' || t === 'favorites' || t === 'wishlist') setTab(t);
+    if (t === 'sales') setTab('history');
+    else if (TABS.includes(t as Tab)) setTab(t as Tab);
   }, []);
 
   async function unwish(itemId: string) {
@@ -92,7 +106,7 @@ function MyMarket() {
     <div className="mx-auto max-w-[1400px] space-y-5 px-4 py-6 md:px-6">
       <PageHeader
         title="My market"
-        sub="Your listings, purchase history, favorites and wishlist."
+        sub="Seller center and buyer dashboard: listings, offers, sales, purchases and alerts."
         icon={<Store className="h-6 w-6" />}
         actions={
           <Link href="/market/sell">
@@ -107,10 +121,13 @@ function MyMarket() {
         value={tab}
         onChange={setTab}
         tabs={[
+          { value: 'overview', label: 'Overview', icon: <LayoutDashboard className="h-4 w-4" /> },
           { value: 'listings', label: 'Listings', count: open.length, icon: <Store className="h-4 w-4" /> },
-          { value: 'history', label: 'History', count: d?.transactions.length, icon: <Receipt className="h-4 w-4" /> },
+          { value: 'offers', label: 'Offers', count: d ? d.seller.offersWaiting + d.buyer.countersWaiting || undefined : undefined, icon: <Gavel className="h-4 w-4" /> },
+          { value: 'history', label: 'Sales & purchases', count: d?.transactions.length, icon: <Receipt className="h-4 w-4" /> },
           { value: 'favorites', label: 'Favorites', count: d?.favorites.length, icon: <Heart className="h-4 w-4" /> },
           { value: 'wishlist', label: 'Wishlist', count: wish?.length, icon: <Bookmark className="h-4 w-4" /> },
+          { value: 'alerts', label: 'Price alerts', count: alerts?.length, icon: <Bell className="h-4 w-4" /> },
         ]}
       />
       {error ? (
@@ -121,6 +138,30 @@ function MyMarket() {
             <Skeleton key={i} className="aspect-[3/4]" />
           ))}
         </div>
+      ) : tab === 'overview' ? (
+        <div className="space-y-8">
+          <SellerOverview s={d.seller} goOffers={() => {
+            setOfferSide('received');
+            setTab('offers');
+          }} />
+          <BuyerOverview b={d.buyer} goOffers={() => {
+            setOfferSide('made');
+            setTab('offers');
+          }} />
+        </div>
+      ) : tab === 'offers' ? (
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            {(['received', 'made'] as const).map((f) => (
+              <button key={f} onClick={() => setOfferSide(f)} className={cn('rounded-lg px-3 py-1.5 text-sm font-medium', offerSide === f ? 'bg-lime text-ink' : 'bg-card-2 text-soft hover:text-white')}>
+                {f === 'received' ? `Received (${d.offers.received.length})` : `Made (${d.offers.made.length})`}
+              </button>
+            ))}
+          </div>
+          <OfferRows offers={offerSide === 'received' ? d.offers.received : d.offers.made} side={offerSide} />
+        </div>
+      ) : tab === 'alerts' ? (
+        <AlertsList alerts={alerts ?? []} onChanged={load} />
       ) : tab === 'listings' ? (
         <div className="space-y-4">
           <div className="flex gap-2">
@@ -169,11 +210,15 @@ function MyMarket() {
                   </Link>
                   <div className="flex items-center gap-2 text-xs text-muted">
                     <RarityBadge rarity={t.item.rarity} size="xs" />
-                    <span>{t.role === 'buyer' ? 'Bought' : 'Sold'} {timeAgo(t.at)}</span>
+                    {t.serial ? <span className="tabular-nums">{formatSerial(t.serial)}</span> : null}
+                    <span>
+                      {t.role === 'buyer' ? 'Bought' : 'Sold'}
+                      {t.via === 'offer' ? ' via offer' : ''} {timeAgo(t.at)}
+                    </span>
                   </div>
                 </div>
                 <div className="text-right">
-                  <Coins value={t.role === 'buyer' ? -t.price : t.price - t.fee} className={cn('text-sm', t.role === 'buyer' ? 'text-soft' : 'text-lime')} />
+                  <Coins value={t.role === 'buyer' ? -t.buyerTotal : t.proceeds} className={cn('text-sm', t.role === 'buyer' ? 'text-soft' : 'text-lime')} />
                   {t.role === 'seller' && <p className="text-[11px] text-muted">after {t.fee.toLocaleString()} fee</p>}
                 </div>
                 {t.role === 'buyer' &&

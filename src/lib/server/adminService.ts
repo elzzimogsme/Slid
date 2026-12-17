@@ -1,5 +1,7 @@
 import 'server-only';
 import { CAPPED, isEdition } from '@/lib/editions';
+import { closeOffersIn } from './offers';
+import { FLAG_LABEL, type SaleFlag } from '@/lib/valuation';
 import { AggregateField, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from './admin';
 import { fail, p2pEnabled } from './http';
@@ -140,8 +142,10 @@ export async function removeContent(adminUid: string, type: string, id: string, 
       if (!l.exists) return;
       const invRef = db().collection('inventory').doc(l.data()!.inventoryId);
       const inv = await tx.get(invRef);
+      const offers = await tx.get(db().collection('marketOffers').where('listingId', '==', id).limit(200));
       if (inv.exists && inv.data()!.lock?.id === id) tx.update(invRef, { lock: null });
-      tx.update(l.ref, { status: 'removed', removedBy: adminUid, updatedAt: now });
+      if (l.data()!.status === 'active' || l.data()!.status === 'paused') tx.update(l.ref, { status: 'removed', removedBy: adminUid, updatedAt: now });
+      closeOffersIn(tx, offers, 'listing_removed');
     });
   } else if (type === 'post') await db().collection('posts').doc(id).update({ removed: true, removedBy: adminUid, removedAt: now });
   else if (type === 'comment') await db().collection('comments').doc(id).update({ removed: true, removedBy: adminUid });
@@ -344,6 +348,83 @@ export async function marketAdmin() {
     })),
     disputes: disputes.docs.map((t) => ({ id: t.id, from: t.data().from, to: t.data().to, offer: t.data().offer, request: t.data().request, disputedBy: t.data().disputedBy, updatedAt: t.data().updatedAt.toMillis() })),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Marketplace economy: overview, fees collected, and the review queue for flagged sales.
+// Flags are signals for a human to look at, never automatic verdicts or penalties.
+// ---------------------------------------------------------------------------------------------
+export async function marketOverview() {
+  const d = db();
+  const now = Date.now();
+  const since = Timestamp.fromMillis(now - 30 * 864e5);
+  const [txns, active, openOffers, flagsOpen] = await Promise.all([
+    d.collection('marketTransactions').where('at', '>=', since).orderBy('at', 'desc').limit(2000).get(),
+    d.collection('marketListings').where('status', '==', 'active').count().get(),
+    d.collection('marketOffers').where('status', 'in', ['pending', 'countered']).limit(1000).get(),
+    d.collection('suspiciousActivity').where('status', '==', 'open').count().get(),
+  ]);
+  const win = (days: number) => txns.docs.filter((t) => t.data().at.toMillis() > now - days * 864e5).map((t) => t.data());
+  const sum = (rows: FirebaseFirestore.DocumentData[], f: (x: FirebaseFirestore.DocumentData) => number) => rows.reduce((a, x) => a + (f(x) || 0), 0);
+  const period = (days: number) => {
+    const rows = win(days);
+    return {
+      sales: rows.length,
+      viaOffers: rows.filter((x) => x.via === 'offer').length,
+      volume: sum(rows, (x) => x.price),
+      fees: sum(rows, (x) => (x.fee ?? 0) + (x.buyerFee ?? 0)),
+      flagged: rows.filter((x) => (x.flags ?? []).length > 0).length,
+      excluded: rows.filter((x) => x.excluded).length,
+    };
+  };
+  return {
+    day: period(1),
+    week: period(7),
+    month: period(30),
+    activeListings: active.data().count,
+    openOffers: openOffers.docs.filter((o) => o.data().expiresAt.toMillis() > now).length,
+    openFlags: flagsOpen.data().count,
+    monthCapped: txns.size >= 2000,
+  };
+}
+
+export async function suspiciousQueue(status: 'open' | 'reviewed' | 'dismissed' | 'escalated' = 'open') {
+  const s = await db().collection('suspiciousActivity').where('status', '==', status).limit(200).get();
+  return s.docs
+    .map((d) => {
+      const x = d.data();
+      return {
+        id: d.id, kind: x.kind, transactionId: x.transactionId, listingId: x.listingId, itemId: x.itemId, itemName: x.itemName, seller: x.seller, buyer: x.buyer,
+        sellerUid: x.sellerUid, buyerUid: x.buyerUid, price: x.price, estimate: x.estimate ?? null, excluded: !!x.excluded, status: x.status,
+        flags: ((x.flags ?? []) as SaleFlag[]).map((f) => ({ id: f, label: FLAG_LABEL[f] ?? f })), note: x.note ?? null, at: x.at.toMillis(), reviewedAt: x.reviewedAt?.toMillis?.() ?? null,
+      };
+    })
+    .sort((a, b) => b.at - a.at);
+}
+
+/**
+ * Records an admin's review of a flagged sale. `includeInValuation` lets an admin put a sale that was flagged but
+ * turned out to be fine back into the item's market estimate (or take one out). Nothing here moves coins or items.
+ */
+export async function reviewSuspicious(adminUid: string, id: string, input: { status: 'reviewed' | 'dismissed' | 'escalated'; note: string; includeInValuation?: boolean }) {
+  if (!['reviewed', 'dismissed', 'escalated'].includes(input.status)) throw fail(400, 'bad_status', 'Unknown review status.');
+  const note = input.note.trim().slice(0, 500);
+  if (note.length < 3) throw fail(400, 'note_required', 'Add a short note explaining the decision.');
+  const ref = db().collection('suspiciousActivity').doc(id);
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw fail(404, 'not_found', 'Flag not found.');
+    const x = s.data()!;
+    const market = x.itemId ? await tx.get(db().collection('itemMarket').doc(x.itemId)) : null;
+    tx.update(ref, { status: input.status, note, reviewedBy: adminUid, reviewedAt: Timestamp.now() });
+    if (input.includeInValuation !== undefined && market?.exists && x.transactionId) {
+      const sales = ((market.data()!.sales ?? []) as { t?: string; x?: boolean }[]).map((p) => (p.t === x.transactionId ? { ...p, x: !input.includeInValuation } : p));
+      tx.update(market.ref, { sales });
+      tx.update(db().collection('marketTransactions').doc(x.transactionId), { excluded: !input.includeInValuation });
+    }
+  });
+  await audit(adminUid, `market.flag.${input.status}`, id, { note, includeInValuation: input.includeInValuation });
+  return { ok: true };
 }
 
 export async function resolveDispute(adminUid: string, tradeId: string, note: string) {

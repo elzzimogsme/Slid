@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, animate, motion, useMotionValue } from 'framer-motion';
 import { Backpack, Eye, FastForward, FlaskConical, Gem, Layers, RotateCcw, Sparkles, Tag, X } from 'lucide-react';
 import { RARITY_META, rarityRank, type Rarity } from '@/lib/rarity';
+import { formatSerial } from '@/lib/editions';
 import { formatOdds } from '@/lib/catalog';
 import { ItemImage } from '@/components/items';
 import { Button, Coins, RarityBadge, cn } from '@/components/ui';
@@ -16,6 +17,8 @@ export interface OpenOutcome {
   inventoryId?: string;
   /** Server-computed: first copy of this collectible the player has ever owned. */
   isNew?: boolean;
+  /** Permanent serial number of this copy (#0042). */
+  serial?: number;
 }
 
 const STRIP = 56; // cards per reel
@@ -423,8 +426,9 @@ function PullCard({ item, outcome, demo, delay }: { item: PackItem; outcome: Ope
       <span className="absolute right-2 top-2 z-10 text-[10px] font-semibold tabular-nums text-muted">{formatOdds(item.units)}</span>
       <ItemImage src={item.image} alt={item.name} rarity={item.rarity} className="relative mx-auto mt-3 aspect-square w-[78%]" />
       <p className="relative mt-1 truncate text-xs font-medium">{item.name}</p>
-      <p className="relative text-[10px] font-semibold uppercase tracking-wider" style={{ color: m.color }}>
+      <p className="relative flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider" style={{ color: m.color }}>
         {m.label}
+        {!demo && outcome.serial ? <span className="font-semibold normal-case tabular-nums text-muted">{formatSerial(outcome.serial, item.maxSupply)}</span> : null}
       </p>
       {!demo && (
         <div className="relative mt-2 grid grid-cols-2 gap-1">
@@ -469,6 +473,7 @@ function Hero({ item, outcome, demo }: { item: PackItem; outcome: OpenOutcome; d
         <h2 className="mt-2 text-2xl font-bold sm:text-3xl">{item.name}</h2>
         <p className="mt-1 text-sm text-muted">
           {formatOdds(item.units)} chance · <Gem className="inline h-3.5 w-3.5 -translate-y-px" /> {item.score.toLocaleString()} score
+          {!demo && outcome.serial ? <span className="tabular-nums"> · Edition {formatSerial(outcome.serial, item.maxSupply)}</span> : null}
         </p>
         {!demo && (
           <div className="mt-3 flex gap-2">
