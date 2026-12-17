@@ -38,12 +38,12 @@ const JWK_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@
 const SHA256_PREFIX = '3031300d060960864801650304020105000420';
 
 function modPow(base: bigint, exp: bigint, mod: bigint) {
-  let r = 1n;
+  let r = BigInt(1);
   base %= mod;
-  while (exp > 0n) {
-    if (exp & 1n) r = (r * base) % mod;
+  while (exp > BigInt(0)) {
+    if (exp & BigInt(1)) r = (r * base) % mod;
     base = (base * base) % mod;
-    exp >>= 1n;
+    exp >>= BigInt(1);
   }
   return r;
 }

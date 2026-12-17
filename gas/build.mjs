@@ -29,7 +29,7 @@ const result = await build({
   format: 'iife',
   globalName: 'SLID',
   platform: 'neutral',
-  target: 'es2020',
+  target: 'es2017',
   // Apps Script has no event loop: lower async/await to Promise helpers so the SyncPromise shim drives them.
   supported: { 'async-await': false, 'async-generator': false, 'for-await': false },
   alias: { '@': join(root, 'src') },
