@@ -1,0 +1,51 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ],
+      "next/server": [
+        "./gas/src/shims/next-server.ts"
+      ],
+      "firebase-admin/firestore": [
+        "./gas/src/firestore.ts"
+      ],
+      "firebase-admin/auth": [
+        "./gas/src/auth.ts"
+      ]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "gas/src/**/*.ts",
+    "gas/test/**/*.ts",
+    "tests/**/*.ts",
+    "web/**/*.ts",
+    "web/**/*.tsx",
+    "vitest.config.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "apps-script",
+    "scripts",
+    "gas/dist"
+  ]
+}

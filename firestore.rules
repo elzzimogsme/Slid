@@ -1,0 +1,48 @@
+rules_version = '2';
+
+// slid security model
+// ------------------------------------------------------------------------------------------
+// * The browser NEVER writes to Firestore. Every write goes through the Next.js API, which
+//   verifies the Firebase ID token (Google + SMS second factor) and runs Admin SDK transactions.
+// * The browser may READ only what it needs for real-time UI, and only its own data:
+//   its user doc (live coin balance), its notifications, its conversations/messages,
+//   and the public live-opens feed.
+// * Reads also require that the session completed SMS multi-factor authentication.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.firebase.sign_in_second_factor == 'phone';
+    }
+
+    // Default deny.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /notifications/{id} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    match /conversations/{convId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.participants;
+
+      match /messages/{messageId} {
+        allow read: if signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+      }
+    }
+
+    // Public "live opens" ticker: contains only display names (or null when the player opted out),
+    // item and pack info. No private data.
+    match /globalOpens/{id} {
+      allow read: if true;
+    }
+  }
+}
