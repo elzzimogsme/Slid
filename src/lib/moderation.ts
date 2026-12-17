@@ -6,7 +6,7 @@ const CASH_PATTERNS: RegExp[] = [
   /\b(pay\s?pal|venmo|cash\s?app|cashapp|zelle|western\s?union|wire\s?transfer|apple\s?pay|google\s?pay|skrill|revolut)\b/i,
   /\b(bitcoin|btc|eth(ereum)?|usdt|tether|crypto|solana|wallet\s?address|seed\s?phrase)\b/i,
   /\b(gift\s?card\s?codes?|steam\s?codes?)\b/i,
-  /\b(sell|buy|selling|buying)\b[^.]{0,40}(\$\s?\d|\d+\s?(usd|dollars?|bucks|€|eur|£|gbp))/i,
+  /\b(sell|buy|selling|buying)\b[^.]{0,40}(\$\s?\d|\d+\s?(usd|dollars?|bucks|\u20ac|eur|\u00a3|gbp))/i,
   /(\$\s?\d+|\d+\s?(usd|dollars?|bucks))[^.]{0,40}\b(for|per|each)\b/i,
   /\b(irl|real)\s?(money|cash)\b/i,
   /\b(gambl(e|ing)|casino|bet\s?site|stake\.com|roobet|csgoroll)\b/i,
