@@ -74,7 +74,7 @@ function MyMarket() {
 
   const load = useCallback(() => {
     setError(null);
-    Promise.all([api<Mine>('/api/market/mine'), api<{ items: Wish[] }>('/api/wishlist'), api<{ alerts: Alert[] }>('/api/market/alerts')])
+    Promise.all([api<Mine>('/api/market/mine'), api<{ items: Wish[] }>('/api/wishlist'), api<{ alerts: Alert[] }>('/api/market/alerts').catch(() => ({ alerts: [] as Alert[] }))])
       .then(([m, w, a]) => {
         setD(m);
         setWish(w.items);

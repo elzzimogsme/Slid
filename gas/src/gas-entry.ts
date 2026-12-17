@@ -14,6 +14,7 @@ import { flushReports } from './shims/reporting';
 import { expireTrades } from '@/lib/server/trades';
 import { expireOffers } from '@/lib/server/offers';
 import { syncCatalogPacks } from '@/lib/server/migrations';
+import { installFirestoreIndexes } from './indexes';
 
 declare const PropertiesService: any;
 declare const ContentService: any;
@@ -81,6 +82,17 @@ export function previewPackSync() {
 export function runPackSync() {
   boot();
   const r = unwrap(syncCatalogPacks({ apply: true }));
+  console.log(r.summary);
+  return r.summary;
+}
+
+/**
+ * Run once from the Apps Script editor (pick it in the function menu, press Run) to create the database indexes the
+ * marketplace, notifications and history pages need. Safe to run again. The result is in the Execution log.
+ */
+export function installIndexes() {
+  boot();
+  const r = unwrap(installFirestoreIndexes());
   console.log(r.summary);
   return r.summary;
 }

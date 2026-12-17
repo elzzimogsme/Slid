@@ -49,6 +49,7 @@ const result = await build({
       'function installTriggers() { return SLID.installTriggers(); }',
       'function previewPackSync() { return SLID.previewPackSync(); }',
       'function runPackSync() { return SLID.runPackSync(); }',
+      'function installIndexes() { return SLID.installIndexes(); }',
     ].join('\n'),
   },
 });

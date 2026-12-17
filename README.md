@@ -143,11 +143,16 @@ Then in the Apps Script editor:
 
 1. **Project Settings → Script properties:** add the properties listed in `gas/script-properties.example`
    (`FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_SERVICE_ACCOUNT`, `SLID_ENABLE_P2P_TRANSFERS=false`).
-2. **Run `installTriggers`** once (authorise when asked): it creates the daily trigger that expires stale trade offers.
-3. **Deploy → New deployment → Web app**, *Execute as: Me*, *Who has access: Anyone*. Copy the `/exec` URL.
+2. **Run `installTriggers`** once (authorise when asked): it creates the hourly trigger that expires stale trade offers
+   and marketplace offers (and sends "expiring soon" reminders). Re-run it after updating the code.
+3. **Run `installIndexes`** once: it creates the database indexes from `firestore.indexes.json` (the same thing as
+   `firebase deploy --only firestore:indexes`, without the CLI). The Execution log lists what it created; builds take a
+   few minutes. If it says the service account is not allowed, add the role *Cloud Datastore Index Admin* to that
+   account in Google Cloud console → IAM and run it again. Re-running is harmless.
+4. **Deploy → New deployment → Web app**, *Execute as: Me*, *Who has access: Anyone*. Copy the `/exec` URL.
    (Anyone must be able to *call* it; every request is authenticated by the Firebase ID token it carries.)
-4. After changing code, **Deploy → Manage deployments → Edit → New version**; the `/exec` URL stays the same.
-5. **New or changed packs:** the database is only filled automatically while it is empty, so packs added to
+5. After changing code, **Deploy → Manage deployments → Edit → New version**; the `/exec` URL stays the same.
+6. **New or changed packs:** the database is only filled automatically while it is empty, so packs added to
    `src/lib/catalog.ts` later need a sync. Run **`previewPackSync`** to see what differs (it writes nothing), then
    **`runPackSync`** to apply it. Missing packs are added; odds or price changes become a new pack version; collectibles are
    never removed. Running it again is harmless. Admins can do the same from *Admin → Packs & odds → Sync with code*.
@@ -261,7 +266,7 @@ The original backend stored users, coins and session tokens in Sheets.
 | `auth/unauthorized-domain` | Add the site's domain to Firebase *Authorized domains*. |
 | `auth/operation-not-allowed` sending a code | Enable SMS MFA and upgrade to Identity Platform. |
 | `mfa_required` | The account hasn't finished phone enrolment; sign in again and complete it. |
-| Firestore "requires an index" | `npx firebase deploy --only firestore:indexes`. |
+| Firestore "requires an index", or marketplace pages show "Something went wrong on our side" | Run `installIndexes` in the Apps Script editor (or `npx firebase deploy --only firestore:indexes`). |
 | Slow first request | Apps Script cold start; later calls are faster. |
 
 ## Known limitations
