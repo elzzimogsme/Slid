@@ -10,6 +10,8 @@ export interface PackDoc extends CatalogPack {
   oddsHash: string;
   order: number;
   opens?: number;
+  /** Set once copies pulled before serial numbers existed have been numbered (see supply.ts). */
+  supplyReady?: boolean;
 }
 
 export function oddsHash(items: Pick<CatalogItem, 'id' | 'units'>[]): string {
@@ -36,7 +38,7 @@ export function ensureSeeded(): Promise<void> {
         const now = Timestamp.now();
         DEFAULT_PACKS.forEach((p, i) => {
           if (!validatePackOdds(p.items).ok) throw new Error(`Seed pack ${p.id} odds do not total 100%`);
-          const doc: PackDoc = { ...p, version: 1, oddsHash: oddsHash(p.items), order: i };
+          const doc: PackDoc = { ...p, version: 1, oddsHash: oddsHash(p.items), order: i, supplyReady: true };
           tx.set(db.collection('packs').doc(p.id), { ...doc, createdAt: now, updatedAt: now });
           tx.set(db.collection('packVersions').doc(`${p.id}_1`), { packId: p.id, version: 1, items: p.items, cost: p.cost, oddsHash: doc.oddsHash, at: now });
           for (const it of p.items) tx.set(db.collection('items').doc(it.id), { ...it, packId: p.id, packName: p.name });

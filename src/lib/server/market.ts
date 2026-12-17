@@ -3,7 +3,11 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from './admin';
 import { fail, idempotent, rateLimit, requireP2P } from './http';
 import { getActiveQuests, getItemIndex } from './catalog';
-import { loadActor, notifyUser, recordUniqueEvent, type Actor } from './effects';
+import { loadActor, notifyUser, recordUniqueEvent } from './effects';
+import { executeSale, ownerHistory } from './sales';
+import { getFeeConfig } from './fees';
+import { priceTable, type PriceRow } from './prices';
+import { closeOffersIn, invalidateOfferCache, listingOffers, openOfferIndex } from './offers';
 import { getProfiles, isBlockedEither, listingCard, mini, resolveUser } from './social';
 import { moderateText } from '@/lib/moderation';
 import { XP } from '@/lib/levels';
@@ -26,21 +30,7 @@ function cleanWanted(v: unknown): string[] {
   return [...new Set(v.map((x) => String(x).toLowerCase()))].filter((x) => allowed.has(x)).slice(0, 8);
 }
 
-/** Moves an inventory doc between owners inside a transaction and keeps stats consistent. */
-export function transferItem(tx: FirebaseFirestore.Transaction, invRef: FirebaseFirestore.DocumentReference, inv: FirebaseFirestore.DocumentData, from: Actor, to: Actor, via: 'market' | 'trade') {
-  const now = Timestamp.now();
-  tx.update(invRef, { uid: to.uid, lock: null, favorite: false, acquiredAt: now, acquiredVia: via, previousOwner: from.uid });
-  from.stat('collectionScore', -inv.score);
-  to.stat('collectionScore', inv.score);
-  if (!to.discovered[inv.itemId]) {
-    to.discovered[inv.itemId] = now;
-    to.stat('uniqueItems');
-    to.event('collect_unique');
-  }
-  // Showcases must only contain owned items.
-  const showcase: string[] = from.profile.showcase ?? [];
-  if (showcase.includes(invRef.id)) from.setProfile({ showcase: showcase.filter((id) => id !== invRef.id) });
-}
+export { transferItem } from './sales';
 
 export async function createListing(
   uid: string,
@@ -75,7 +65,10 @@ export async function createListing(
       seller: { uid, username: actor.username, avatar: actor.profile.avatar ?? null, slidId: actor.profile.slidId, level: actor.profile.level ?? 0 },
       inventoryId: invRef.id,
       itemId: x.itemId,
-      item: { itemId: x.itemId, name: x.name, variant: x.variant ?? null, image: x.image, rarity: x.rarity, packId: x.packId, packName: x.packName, category: x.category, score: x.score, units: x.units },
+      item: {
+        itemId: x.itemId, name: x.name, variant: x.variant ?? null, image: x.image, rarity: x.rarity, packId: x.packId, packName: x.packName, category: x.category, score: x.score, units: x.units,
+        serial: x.serial ?? null, edition: x.edition ?? 'standard', maxSupply: x.maxSupply ?? null,
+      },
       nameLower: String(x.name).toLowerCase(),
       price: input.price,
       description,
@@ -118,8 +111,10 @@ async function notifyWishlisters(sellerUid: string, listingId: string) {
 
 export async function updateListing(uid: string, listingId: string, input: { price?: number; description?: string; tags?: string[]; wanted?: string[]; status?: 'active' | 'paused' | 'cancelled' }) {
   const ref = db().collection('marketListings').doc(listingId);
-  return db().runTransaction(async (tx) => {
+  const out = await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
+    const offers = input.status === 'cancelled' ? await tx.get(db().collection('marketOffers').where('listingId', '==', listingId).limit(200)) : null;
+    let closed: { id: string; buyerUid: string }[] = [];
     if (!s.exists || s.data()!.sellerUid !== uid) throw fail(404, 'not_found', 'Listing not found.');
     const x = s.data()!;
     if (!['active', 'paused'].includes(x.status)) throw fail(409, 'listing_closed', 'This listing is closed.');
@@ -144,63 +139,52 @@ export async function updateListing(uid: string, listingId: string, input: { pri
         const inv = await tx.get(invRef);
         if (inv.exists && inv.data()!.lock?.id === listingId) tx.update(invRef, { lock: null });
         patch.closedAt = Timestamp.now();
+        if (offers) closed = closeOffersIn(tx, offers, 'listing_cancelled');
       }
     }
     tx.update(ref, patch);
-    return { id: listingId, ...('status' in patch ? { status: patch.status } : {}) };
+    return { res: { id: listingId, ...('status' in patch ? { status: patch.status } : {}) }, closed, name: x.item.name as string };
   });
+  if (out.closed.length) {
+    invalidateOfferCache();
+    await Promise.all(
+      out.closed.map((o) =>
+        notifyUser(o.buyerUid, { type: 'offer_closed', title: 'Offer closed', body: `The seller cancelled the ${out.name} listing, so your offer closed. No coins were taken.`, link: '/market/mine?tab=offers', collapseKey: `offer_${o.id}` }).catch(() => {}),
+      ),
+    );
+  }
+  return out.res;
 }
 
-export async function purchaseListing(buyerUid: string, listingId: string, expectedPrice: number, requestId: string) {
+export async function purchaseListing(buyerUid: string, listingId: string, expectedPrice: number, requestId: string, expectedTotal?: number) {
   requireP2P();
   await rateLimit(`buy:${buyerUid}`, 20, 3600);
   const quests = await getActiveQuests();
   const result = await db().runTransaction(async (tx) => {
-    const idem = await idempotent<{ transactionId: string; coins: number }>(tx, buyerUid, requestId, 'purchase');
-    const lRef = db().collection('marketListings').doc(listingId);
-    const l = await tx.get(lRef);
-    if (idem.previous) return idem.previous;
-    if (!l.exists) throw fail(404, 'not_found', 'Listing not found.');
-    const x = l.data()!;
-    if (x.status !== 'active') throw fail(409, 'listing_unavailable', 'This listing is no longer available.');
-    if (x.sellerUid === buyerUid) throw fail(400, 'own_listing', 'You cannot buy your own listing.');
-    // The browser shows a price; the server charges only if it still matches (no silent price changes).
-    if (x.price !== expectedPrice) throw fail(409, 'price_changed', 'The price changed. Please review the listing again.');
-    const invRef = db().collection('inventory').doc(x.inventoryId);
-    const [inv, b1, b2] = await tx.getAll(invRef, db().collection('blocks').doc(`${buyerUid}_${x.sellerUid}`), db().collection('blocks').doc(`${x.sellerUid}_${buyerUid}`));
-    if (b1.exists || b2.exists) throw fail(403, 'unavailable', 'You can’t trade with this player.');
-    if (!inv.exists || inv.data()!.uid !== x.sellerUid || inv.data()!.lock?.id !== listingId) {
-      throw fail(409, 'listing_unavailable', 'This collectible is no longer available.');
-    }
-    const buyer = await loadActor(tx, buyerUid, quests);
-    const seller = await loadActor(tx, x.sellerUid, quests);
-    if (buyer.user.marketRestricted) throw fail(403, 'market_restricted', 'Your marketplace access is restricted.');
-    const fee = Math.floor((x.price * MARKET_FEE_PCT) / 100);
-    const txnRef = db().collection('marketTransactions').doc();
-    buyer.addCoins(-x.price, 'market_purchase', { listingId, transactionId: txnRef.id });
-    seller.addCoins(x.price - fee, 'market_sale', { listingId, transactionId: txnRef.id, fee });
-    transferItem(tx, invRef, inv.data()!, seller, buyer, 'market');
-    const now = Timestamp.now();
-    tx.update(lRef, { status: 'sold', buyerUid, buyer: { uid: buyerUid, username: buyer.username }, soldAt: now, updatedAt: now, transactionId: txnRef.id });
-    tx.set(txnRef, {
-      type: 'market', listingId, sellerUid: x.sellerUid, buyerUid, participants: [x.sellerUid, buyerUid], inventoryId: x.inventoryId,
-      itemId: x.itemId, item: x.item, price: x.price, fee, at: now, reviewed: false,
-    });
-    buyer.stat('marketPurchases');
-    seller.stat('marketSales');
-    for (const a of [buyer, seller]) {
-      a.event('market_transaction');
-      a.addXp(XP.marketTransaction);
-    }
-    buyer.notify({ type: 'purchase', title: 'Purchase complete', body: `${x.item.name} is now in your inventory.`, link: '/inventory', image: x.item.image });
-    seller.notify({ type: 'sale', title: 'Your listing sold', body: `${buyer.username} bought ${x.item.name} for ${x.price.toLocaleString()} coins (−${fee} fee).`, link: '/market/mine', image: x.item.image });
+    const idem = await idempotent<{ transactionId: string; coins: number; price: number; fee: number; buyerTotal: number }>(tx, buyerUid, requestId, 'purchase');
+    if (idem.previous) return { ...idem.previous, closedOffers: [] as { id: string; buyerUid: string }[], itemName: '' };
+    const s = await executeSale(tx, { listingId, buyerUid, price: expectedPrice, via: 'buy', expected: { price: expectedPrice, buyerTotal: expectedTotal }, quests });
+    const { buyer, seller, fees } = s;
+    buyer.notify({ type: 'purchase', title: 'Purchase complete', body: `${s.item.name} is now in your inventory.`, link: '/inventory', image: s.item.image });
+    seller.notify({ type: 'sale', title: 'Your listing sold', body: `${buyer.username} bought ${s.item.name} for ${s.price.toLocaleString()} coins (−${fees.sellerFee} fee).`, link: '/market/mine?tab=sales', image: s.item.image });
     buyer.commit(tx);
     seller.commit(tx);
-    const res = { transactionId: txnRef.id, coins: buyer.coins };
+    const res = { transactionId: s.transactionId, coins: buyer.coins, price: s.price, fee: fees.sellerFee, buyerTotal: fees.buyerTotal };
     idem.save(res);
-    return res;
+    return { ...res, closedOffers: s.closedOffers, itemName: s.item.name };
   });
-  return result;
+  await notifyClosedOffers(result.closedOffers, result.itemName);
+  const { closedOffers: _c, itemName: _n, ...out } = result;
+  return out;
+}
+
+/** Offers on a listing that sold to someone else close; their buyers hear about it once. */
+export async function notifyClosedOffers(closed: { id: string; buyerUid: string }[], itemName: string) {
+  await Promise.all(
+    closed.map((o) =>
+      notifyUser(o.buyerUid, { type: 'offer_closed', title: 'Offer closed', body: `${itemName} sold to another collector, so your offer closed. No coins were taken.`, link: '/market/mine?tab=offers', collapseKey: `offer_${o.id}` }).catch(() => {}),
+    ),
+  );
 }
 
 export async function reviewSeller(uid: string, transactionId: string, rating: number, text: string) {
@@ -299,17 +283,37 @@ export interface MarketQuery {
   category?: string;
   packId?: string;
   seller?: string;
+  edition?: string;
   minPrice?: number;
   maxPrice?: number;
-  sort?: 'newest' | 'cheapest' | 'priciest' | 'popular' | 'score' | 'rarity';
+  sort?: 'newest' | 'cheapest' | 'priciest' | 'popular' | 'score' | 'rarity' | 'volume' | 'rising' | 'falling' | 'value';
   page?: number;
+}
+
+type Card = ReturnType<typeof listingCard>;
+export type MarketCard = Card & { market: { estimate: number | null; change7d: number | null; sales7d: number; lastSale: number | null }; offers: { count: number; highest: number } | null };
+
+/** Adds live market data (estimate, 7-day movement, open offers) to listing cards. */
+async function enrich(rows: Card[]): Promise<MarketCard[]> {
+  const [table, offers] = await Promise.all([marketTable(), openOfferIndex()]);
+  return rows.map((r) => {
+    const p = table.get(r.item.itemId);
+    return { ...r, market: { estimate: p?.estimate ?? null, change7d: p?.change7d ?? null, sales7d: p?.sales7d ?? 0, lastSale: p?.lastSale ?? null }, offers: offers.get(r.id) ?? null };
+  });
+}
+
+/** Price table for every collectible, with floors taken from the active listings. */
+export async function marketTable() {
+  const rows = await activeListings();
+  const floors = new Map<string, number>();
+  for (const r of rows) if (!floors.has(r.item.itemId) || r.price < floors.get(r.item.itemId)!) floors.set(r.item.itemId, r.price);
+  return priceTable(floors);
 }
 
 /** Search active listings (in-memory filtering over the newest 500; see README → Known limitations). */
 export async function searchListings(viewer: string | null, query: MarketQuery) {
   let rows = await activeListings();
-  const blocked = viewer ? (await import('./social')).blockedSet(viewer) : Promise.resolve(new Set<string>());
-  const bl = await blocked;
+  const bl = viewer ? await (await import('./social')).blockedSet(viewer) : new Set<string>();
   rows = rows.filter((r) => !bl.has(r.sellerUid));
   if (query.q) {
     const terms = query.q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -321,41 +325,64 @@ export async function searchListings(viewer: string | null, query: MarketQuery) 
   if (query.rarity?.length) rows = rows.filter((r) => query.rarity!.includes(r.item.rarity));
   if (query.category) rows = rows.filter((r) => r.item.category.toLowerCase() === query.category!.toLowerCase());
   if (query.packId) rows = rows.filter((r) => r.item.packId === query.packId);
+  if (query.edition) rows = rows.filter((r) => (r.item.edition ?? 'standard') === query.edition);
   if (query.seller) rows = rows.filter((r) => r.seller.username.toLowerCase() === query.seller!.toLowerCase().replace(/^@/, ''));
   if (query.minPrice !== undefined) rows = rows.filter((r) => r.price >= query.minPrice!);
   if (query.maxPrice !== undefined) rows = rows.filter((r) => r.price <= query.maxPrice!);
-  const sorters: Record<string, (a: typeof rows[0], b: typeof rows[0]) => number> = {
+  const cards = await enrich(rows);
+  const chg = (c: MarketCard) => c.market.change7d;
+  const sorters: Record<string, (a: MarketCard, b: MarketCard) => number> = {
     newest: (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0),
     cheapest: (a, b) => a.price - b.price,
     priciest: (a, b) => b.price - a.price,
     popular: (a, b) => b.favorites - a.favorites || b.views - a.views,
     score: (a, b) => b.item.score - a.item.score,
     rarity: (a, b) => (isRarity(b.item.rarity) ? rarityRank(b.item.rarity) : 0) - (isRarity(a.item.rarity) ? rarityRank(a.item.rarity) : 0),
+    volume: (a, b) => b.market.sales7d - a.market.sales7d || (b.createdAt ?? 0) - (a.createdAt ?? 0),
+    // Items without enough sales data sort last rather than being treated as 0%.
+    rising: (a, b) => (chg(b) ?? -Infinity) - (chg(a) ?? -Infinity),
+    falling: (a, b) => (chg(a) ?? Infinity) - (chg(b) ?? Infinity),
+    value: (a, b) => (b.market.estimate ?? -1) - (a.market.estimate ?? -1) || b.price - a.price,
   };
-  rows = [...rows].sort(sorters[query.sort ?? 'newest'] ?? sorters.newest);
+  const sorted = [...cards].sort(sorters[query.sort ?? 'newest'] ?? sorters.newest);
   const page = Math.max(0, query.page ?? 0);
-  return { total: rows.length, listings: rows.slice(page * 24, page * 24 + 24), page, pages: Math.ceil(rows.length / 24) };
+  return { total: sorted.length, listings: sorted.slice(page * 24, page * 24 + 24), page, pages: Math.ceil(sorted.length / 24) };
 }
 
 export async function marketHome(viewer: string | null) {
-  const rows = await activeListings();
+  const base = await activeListings();
   if (viewer) await recordUniqueEvent(viewer, 'visit_marketplace', dayKey()).catch(() => {});
-  const [sold, wantedItems, sellers, wishlist] = await Promise.all([
+  const bl = viewer ? await (await import('./social')).blockedSet(viewer) : new Set<string>();
+  const rows = await enrich(base.filter((r) => !bl.has(r.sellerUid)));
+  const [sold, wantedItems, sellers, wishlist, table] = await Promise.all([
     db().collection('marketListings').where('status', '==', 'sold').orderBy('soldAt', 'desc').limit(8).get(),
     db().collection('items').orderBy('wanted', 'desc').limit(8).get(),
     db().collection('profiles').orderBy('stats.marketSales', 'desc').limit(6).get(),
     viewer ? db().collection('wishlists').where('uid', '==', viewer).limit(50).get() : null,
+    marketTable(),
   ]);
   const wantedIds = new Set(wishlist?.docs.map((d) => d.data().itemId) ?? []);
   const byCat = new Map<string, number>();
   for (const r of rows) byCat.set(r.item.category, (byCat.get(r.item.category) ?? 0) + 1);
   const sellerProfiles = sellers.docs.filter((d) => (d.data().stats?.marketSales ?? 0) > 0 && d.data().username !== 'deleted_user');
+  // One tile per collectible for the item-level sections (the cheapest listing represents it).
+  const cheapestPer = new Map<string, MarketCard>();
+  for (const r of rows) if (!cheapestPer.has(r.item.itemId) || r.price < cheapestPer.get(r.item.itemId)!.price) cheapestPer.set(r.item.itemId, r);
+  const perItem = [...cheapestPer.values()];
+  const movers = perItem.filter((r) => r.market.change7d !== null && r.market.change7d !== 0).sort((a, b) => Math.abs(b.market.change7d!) - Math.abs(a.market.change7d!));
+  const traded = [...table.values()].filter((p) => p.sales7d > 0).sort((a, b) => b.sales7d - a.sales7d || b.volume7d - a.volume7d);
+  const day = 86_400_000;
   return {
-    totals: { active: rows.length, sellers: new Set(rows.map((r) => r.sellerUid)).size },
+    totals: { active: rows.length, sellers: new Set(rows.map((r) => r.sellerUid)).size, sales7d: traded.reduce((a, p) => a + p.sales7d, 0), volume7d: traded.reduce((a, p) => a + p.volume7d, 0) },
     categories: CATEGORIES.map((c) => ({ name: c, count: byCat.get(c) ?? 0 })),
     featured: [...rows].sort((a, b) => b.favorites - a.favorites || b.item.score - a.item.score).slice(0, 8),
     recent: rows.slice(0, 12),
+    newToday: rows.filter((r) => (r.createdAt ?? 0) > Date.now() - day).length,
     trending: [...rows].sort((a, b) => b.views - a.views).slice(0, 8),
+    hotOffers: rows.filter((r) => r.offers).sort((a, b) => b.offers!.count - a.offers!.count || b.offers!.highest - a.offers!.highest).slice(0, 8),
+    movers: movers.slice(0, 8),
+    mostTraded: traded.slice(0, 8).map((p) => ({ ...p, listing: cheapestPer.get(p.itemId) ?? null, ...itemFacts(p.itemId, rows, sold.docs) })).filter((p) => p.name),
+    highestValue: perItem.filter((r) => r.market.estimate !== null).sort((a, b) => b.market.estimate! - a.market.estimate!).slice(0, 8),
     recommended: rows.filter((r) => wantedIds.has(r.item.itemId) && r.sellerUid !== viewer).slice(0, 8),
     recentlySold: sold.docs.map(listingCard),
     mostWanted: wantedItems.docs.filter((d) => (d.data().wanted ?? 0) > 0).map((d) => ({ itemId: d.id, name: d.data().name, image: d.data().image, rarity: d.data().rarity, wanted: d.data().wanted, listings: rows.filter((r) => r.item.itemId === d.id).length })),
@@ -365,6 +392,20 @@ export async function marketHome(viewer: string | null) {
       return { uid: d.id, username: p.username, avatar: p.avatar ?? null, level: p.level ?? 0, sales: p.stats?.marketSales ?? 0, rating: p.reputation?.reviewCount ? p.reputation.reviewSum / p.reputation.reviewCount : null, badge: reputationBadge(points).label };
     }),
   };
+}
+
+function itemFacts(itemId: string, rows: MarketCard[], sold: FirebaseFirestore.QueryDocumentSnapshot[]) {
+  const r = rows.find((x) => x.item.itemId === itemId)?.item ?? sold.find((d) => d.data().itemId === itemId)?.data().item;
+  return r ? { name: r.name as string, image: r.image as string, rarity: r.rarity as string } : { name: '', image: '', rarity: 'common' };
+}
+
+/** Per-item prices for inventory values and tiles. */
+export async function marketPrices(itemIds?: string[]) {
+  const t = await marketTable();
+  const want = itemIds?.length ? new Set(itemIds) : null;
+  const out: Record<string, PriceRow> = {};
+  for (const [id, p] of t) if (!want || want.has(id)) out[id] = p;
+  return out;
 }
 
 export async function listingDetail(viewer: string | null, listingId: string) {
@@ -385,11 +426,13 @@ export async function listingDetail(viewer: string | null, listingId: string) {
     });
     if (fresh) await recordUniqueEvent(viewer, 'view_listing', `${listingId}_${day}`, 'listingsViewed').catch(() => {});
   }
-  const [profiles, itemDoc, fav, similar] = await Promise.all([
+  const [profiles, itemDoc, fav, similar, fees, inv] = await Promise.all([
     getProfiles([x.sellerUid]),
     db().collection('items').doc(x.itemId).get(),
     viewer ? db().collection('favorites').doc(`${viewer}_${listingId}`).get() : null,
     activeListings(),
+    getFeeConfig(),
+    db().collection('inventory').doc(x.inventoryId).get(),
   ]);
   const seller = profiles.get(x.sellerUid);
   const st = seller?.stats;
@@ -414,7 +457,22 @@ export async function listingDetail(viewer: string | null, listingId: string) {
     wishlisted: !!wished?.exists,
     isOwner: viewer === x.sellerUid,
     similar: similar.filter((r) => r.id !== listingId && (r.item.itemId === x.itemId || r.item.packId === x.item.packId)).slice(0, 6),
-    feePct: MARKET_FEE_PCT,
+    feePct: fees.salePct,
+    fees,
+    copy: copyFacts(inv),
+    offers: await listingOffers(viewer, listingId, x.sellerUid),
+  };
+}
+
+/** Public facts about the listed copy: serial, edition and an anonymous ownership timeline (no usernames). */
+function copyFacts(inv: FirebaseFirestore.DocumentSnapshot) {
+  if (!inv.exists) return null;
+  const x = inv.data()!;
+  return {
+    serial: x.serial ?? null,
+    edition: x.edition ?? 'standard',
+    maxSupply: x.maxSupply ?? null,
+    history: ownerHistory(x).map((h) => ({ via: h.via, at: h.at, price: h.price ?? null })),
   };
 }
 

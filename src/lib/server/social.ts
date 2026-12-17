@@ -678,6 +678,8 @@ export function listingCard(d: FirebaseFirestore.DocumentSnapshot) {
     tags: x.tags ?? [],
     createdAt: x.createdAt?.toMillis?.() ?? null,
     soldAt: x.soldAt?.toMillis?.() ?? null,
+    soldPrice: (x.soldPrice as number | undefined) ?? (x.status === 'sold' ? x.price : null),
+    soldVia: (x.soldVia as string | undefined) ?? null,
   };
 }
 

@@ -118,7 +118,7 @@ async function createPack(p: CatalogPack, order: number) {
     const s = await tx.get(ref);
     if (s.exists) return; // created by someone else in the meantime
     const now = Timestamp.now();
-    const doc: PackDoc = { ...p, version: 1, oddsHash: oddsHash(p.items), order };
+    const doc: PackDoc = { ...p, version: 1, oddsHash: oddsHash(p.items), order, supplyReady: true };
     tx.set(ref, { ...doc, createdAt: now, updatedAt: now });
     tx.set(db().collection('packVersions').doc(`${p.id}_1`), { packId: p.id, version: 1, items: p.items, cost: p.cost, oddsHash: doc.oddsHash, at: now, by: 'migration:catalog-sync' });
     for (const it of p.items) tx.set(db().collection('items').doc(it.id), { ...it, packId: p.id, packName: p.name }, { merge: true });

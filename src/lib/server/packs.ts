@@ -6,6 +6,7 @@ import { fail, idempotent } from './http';
 import { getActiveQuests, getPack, type PackDoc } from './catalog';
 import { loadActor } from './effects';
 import { report } from './reporting';
+import { initPackSupply, soldOut, supplyOf, type SupplyState } from './supply';
 import { ODDS_TOTAL, pickByRoll } from '@/lib/catalog';
 import { RARITY_META, rarityRank } from '@/lib/rarity';
 import { XP } from '@/lib/levels';
@@ -20,7 +21,7 @@ export interface OpenResult {
   cost: number;
   coins: number;
   packVersion: number;
-  openings: { openingId: string; inventoryId: string; itemId: string; rarity: string; roll: number; isNew: boolean }[];
+  openings: { openingId: string; inventoryId: string; itemId: string; rarity: string; roll: number; isNew: boolean; serial: number }[];
 }
 
 /** Cryptographically secure roll in [0, ODDS_TOTAL). Every opening is independent: no pity, no hidden weighting. */
@@ -36,6 +37,8 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
   if (!cached || !cached.published) throw fail(404, 'pack_not_found', 'That pack is not available.');
   const quests = await getActiveQuests();
   const db = adminDb();
+  // One-time numbering of copies pulled before serial numbers existed.
+  if (!cached.supplyReady) await initPackSupply(cached);
 
   const result = await db.runTransaction(async (tx) => {
     const idem = await idempotent<OpenResult>(tx, uid, requestId, 'open');
@@ -43,25 +46,53 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
     if (idem.previous) return { ...idem.previous, duplicate: true };
     const pack = packSnap.data() as PackDoc | undefined;
     if (!pack || !pack.published) throw fail(404, 'pack_not_found', 'That pack is not available.');
+    if (!pack.supplyReady) throw fail(503, 'numbering', 'Edition numbers are being assigned for this pack. Try again in a minute.');
     const actor = await loadActor(tx, uid, quests);
+    // Supply caps are checked before anything is rolled: a sold-out edition stops the pack, it is never skipped,
+    // so the published odds stay exactly true for every opening.
+    const supply = new Map<string, SupplyState>();
+    const supplyRef = (id: string) => db.collection('itemSupply').doc(id);
+    const readSupply = async (ids: string[]) => {
+      const want = [...new Set(ids)].filter((id) => !supply.has(id));
+      if (!want.length) return;
+      const snaps = await tx.getAll(...want.map(supplyRef));
+      snaps.forEach((s, i) => supply.set(want[i], supplyOf(s.data(), pack.items.find((it) => it.id === want[i])!)));
+    };
+    const capped = pack.items.filter((i) => i.maxSupply);
+    await readSupply(capped.map((i) => i.id));
+    const out = soldOut(capped, supply, qty);
+    if (out.length) {
+      const left = Math.min(...out.map((i) => i.maxSupply! - (supply.get(i.id)?.issued ?? 0)));
+      throw left > 0
+        ? fail(409, 'supply_low', `Only ${left} ${out[0].name} left in this edition, so you can open at most ${left} at a time.`)
+        : fail(409, 'sold_out', `${out[0].name} is sold out, so this pack is closed until it is updated.`);
+    }
+    const rolls = Array.from({ length: qty }, () => secureRoll());
+    const picks = rolls.map((roll) => pickByRoll(pack.items, roll));
+    await readSupply(picks.map((i) => i.id));
+    const issuedBefore = new Map([...supply].map(([k, v]) => [k, v.issued]));
+
     const now = Timestamp.now();
     const cost = pack.cost * qty;
     actor.addCoins(-cost, `open:${packId}`, { qty, packVersion: pack.version });
 
     const openings: OpenResult['openings'] = [];
     for (let i = 0; i < qty; i++) {
-      const roll = secureRoll();
-      const item = pickByRoll(pack.items, roll);
+      const roll = rolls[i];
+      const item = picks[i];
+      const sup = supply.get(item.id)!;
+      const serial = ++sup.issued;
       const openingRef = db.collection('openings').doc();
       const invRef = db.collection('inventory').doc();
       tx.set(openingRef, {
         uid, packId, packVersion: pack.version, oddsHash: pack.oddsHash, itemId: item.id, rarity: item.rarity,
-        roll, odds: item.units, cost: pack.cost, requestId, inventoryId: invRef.id, at: now,
+        roll, odds: item.units, cost: pack.cost, requestId, inventoryId: invRef.id, serial, at: now,
       });
       tx.set(invRef, {
         uid, itemId: item.id, packId, packName: pack.name, name: item.name, variant: item.variant ?? null, image: item.image,
         rarity: item.rarity, score: item.score, units: item.units, category: item.category, openingId: openingRef.id,
         acquiredAt: now, acquiredVia: 'pack', favorite: false, lock: null,
+        serial, edition: sup.edition, maxSupply: sup.maxSupply, originalOwner: uid, history: [{ uid, via: 'pack', at: now.toMillis() }],
       });
       tx.set(db.collection('globalOpens').doc(), {
         username: actor.privacy.liveOpens ? actor.username : null,
@@ -70,7 +101,7 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
       });
       // "New" = never discovered before this opening (a later copy in the same batch counts as a duplicate).
       const isNew = !actor.discovered[item.id];
-      openings.push({ openingId: openingRef.id, inventoryId: invRef.id, itemId: item.id, rarity: item.rarity, roll, isNew });
+      openings.push({ openingId: openingRef.id, inventoryId: invRef.id, itemId: item.id, rarity: item.rarity, roll, isNew, serial });
 
       const rank = rarityRank(item.rarity);
       actor.stat('packsOpened');
@@ -113,6 +144,12 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
         actor.stat('collectionsCompleted');
         actor.post({ type: 'collection', text: `completed the ${pack.collection}`, link: '/inventory?tab=collections' });
       }
+    }
+
+    for (const [id, sup] of supply) {
+      const before = issuedBefore.get(id) ?? 0;
+      if (sup.issued === before) continue;
+      tx.set(supplyRef(id), { itemId: id, packId, issued: sup.issued, edition: sup.edition, maxSupply: sup.maxSupply, updatedAt: now, ...(before === 0 ? { firstAt: now } : {}) }, { merge: true });
     }
 
     actor.addXp(XP.openPack * qty);

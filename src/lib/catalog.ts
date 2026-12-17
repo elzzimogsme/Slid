@@ -8,6 +8,7 @@
  * Every item is a fictional, non-redeemable digital collectible. Names reference real products
  * for theming only; collectibles carry no cash value and cannot be exchanged for the product.
  */
+import type { Edition } from './editions';
 import type { Rarity } from './rarity';
 
 export const ODDS_TOTAL = 1_000_000;
@@ -28,6 +29,10 @@ export interface CatalogItem {
   description: string;
   /** Gameplay statistic only. Never a cash value. */
   score: number;
+  /** Edition type. Standard when omitted. */
+  edition?: Edition;
+  /** Hard cap on copies ever issued (limited and numbered editions). The pack closes before it could be exceeded. */
+  maxSupply?: number;
 }
 
 export interface CatalogPack {

@@ -8,6 +8,7 @@ export const GET = route({ auth: 'admin' }, async () => ({ packs: (await getAllP
 const Item = z.object({
   id: z.string(), name: z.string(), variant: z.string().nullable().optional(), rarity: z.string(), units: z.number().int(), image: z.string(),
   category: z.string(), description: z.string().optional(), score: z.number().int().optional(),
+  edition: z.string().optional(), maxSupply: z.number().int().nullable().optional(),
 });
 export const POST = route(
   {

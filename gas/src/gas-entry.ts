@@ -12,6 +12,7 @@ import { gasPlatform } from './gas-platform';
 import { dispatch, type RpcRequest } from './router';
 import { flushReports } from './shims/reporting';
 import { expireTrades } from '@/lib/server/trades';
+import { expireOffers } from '@/lib/server/offers';
 import { syncCatalogPacks } from '@/lib/server/migrations';
 
 declare const PropertiesService: any;
@@ -53,16 +54,16 @@ export function doGet() {
   return json({ success: true, data: { service: 'slid api', method: 'POST text/plain JSON to this URL' }, message: 'ok', status: 200 });
 }
 
-/** Time-driven trigger target (see installTriggers). Expires stale trade requests. */
+/** Time-driven trigger target (see installTriggers). Expires stale trade requests and marketplace offers. */
 export function runExpireTrades() {
   boot();
-  return unwrap(expireTrades());
+  return { trades: unwrap(expireTrades()), offers: unwrap(expireOffers()) };
 }
 
-/** Run once from the Apps Script editor to create the daily trigger. */
+/** Run once from the Apps Script editor to create the hourly maintenance trigger (re-run after updating). */
 export function installTriggers() {
   for (const t of ScriptApp.getProjectTriggers()) if (t.getHandlerFunction() === 'runExpireTrades') ScriptApp.deleteTrigger(t);
-  ScriptApp.newTrigger('runExpireTrades').timeBased().everyDays(1).atHour(4).create();
+  ScriptApp.newTrigger('runExpireTrades').timeBased().everyHours(1).create();
 }
 
 /**

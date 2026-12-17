@@ -1,4 +1,5 @@
 import 'server-only';
+import { CAPPED, isEdition } from '@/lib/editions';
 import { AggregateField, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from './admin';
 import { fail, p2pEnabled } from './http';
@@ -153,6 +154,16 @@ export async function removeContent(adminUid: string, type: string, id: string, 
 // Packs — every change that affects odds or cost creates a new immutable version.
 // Historical openings keep their packVersion + oddsHash and are never rewritten.
 // ---------------------------------------------------------------------------------------------
+/** Edition and supply cap for one pack item. Limited and numbered editions must declare a cap. */
+function editionFields(i: Partial<CatalogItem>): Pick<CatalogItem, 'edition' | 'maxSupply'> {
+  const edition = i.edition ?? 'standard';
+  if (!isEdition(edition)) throw fail(400, 'bad_item', `Invalid edition for ${i.id}.`);
+  const max = i.maxSupply ?? undefined;
+  if (max !== undefined && max !== null && (!Number.isInteger(max) || max < 1 || max > 10_000_000)) throw fail(400, 'bad_item', `Max supply for ${i.id} must be 1–10,000,000.`);
+  if (CAPPED.includes(edition) && !max) throw fail(400, 'bad_item', `${i.name ?? i.id}: limited and numbered editions need a max supply.`);
+  return { ...(edition !== 'standard' ? { edition } : {}), ...(max ? { maxSupply: max } : {}) };
+}
+
 export async function savePack(adminUid: string, input: Partial<PackDoc> & { id: string }) {
   if (!/^[a-z0-9-]{2,40}$/.test(input.id)) throw fail(400, 'bad_id', 'Pack ids are 2–40 lowercase letters, numbers or dashes.');
   const ref = db().collection('packs').doc(input.id);
@@ -164,6 +175,7 @@ export async function savePack(adminUid: string, input: Partial<PackDoc> & { id:
     return {
       id: i.id, name: String(i.name).slice(0, 80), variant: i.variant ? String(i.variant).slice(0, 30) : undefined, rarity: i.rarity, units: i.units,
       image: String(i.image), category: i.category, description: String(i.description ?? '').slice(0, 300), score: Number.isInteger(i.score) && i.score > 0 ? i.score : scoreForUnits(i.units),
+      ...editionFields(i),
     };
   });
   if (new Set(items.map((i) => i.id)).size !== items.length) throw fail(400, 'duplicate_items', 'Item ids must be unique.');
@@ -175,6 +187,12 @@ export async function savePack(adminUid: string, input: Partial<PackDoc> & { id:
   for (const p of all) if (p.id !== input.id) for (const i of items) if (p.items.some((x) => x.id === i.id)) throw fail(409, 'item_in_other_pack', `Item id ${i.id} belongs to ${p.name}.`);
   const result = await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
+    const capped = items.filter((i) => i.maxSupply);
+    const supplies = capped.length ? await tx.getAll(...capped.map((i) => db().collection('itemSupply').doc(i.id))) : [];
+    supplies.forEach((sp, k) => {
+      const issued = sp.data()?.issued ?? 0;
+      if (capped[k].maxSupply! < issued) throw fail(400, 'bad_supply', `${capped[k].name}: max supply cannot be below the ${issued.toLocaleString()} copies already issued.`);
+    });
     const cur = s.data() as PackDoc | undefined;
     const hash = oddsHash(items);
     const versionChange = !cur || cur.oddsHash !== hash || cur.cost !== input.cost || JSON.stringify(cur.items.map((i) => [i.id, i.rarity])) !== JSON.stringify(items.map((i) => [i.id, i.rarity]));
@@ -187,7 +205,7 @@ export async function savePack(adminUid: string, input: Partial<PackDoc> & { id:
       collection: String(input.collection ?? cur?.collection ?? `${input.name} Collection`).slice(0, 60),
       tags: Array.isArray(input.tags) ? input.tags.filter((t) => ['featured', 'new', 'popular', 'limited'].includes(t)) : cur?.tags ?? [],
       published: typeof input.published === 'boolean' ? input.published : cur?.published ?? false,
-      items, version, oddsHash: hash, order: cur?.order ?? all.length, updatedAt: now, ...(cur ? {} : { createdAt: now }),
+      items, version, oddsHash: hash, order: cur?.order ?? all.length, updatedAt: now, ...(cur ? {} : { createdAt: now, supplyReady: true }),
     };
     tx.set(ref, doc, { merge: true });
     if (versionChange) tx.set(db().collection('packVersions').doc(`${input.id}_${version}`), { packId: input.id, version, items, cost: input.cost, oddsHash: hash, at: now, by: adminUid });

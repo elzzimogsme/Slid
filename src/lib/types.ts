@@ -1,3 +1,4 @@
+import type { Edition } from './editions';
 import type { Rarity } from './rarity';
 import type { ProfileStats } from './progression';
 
@@ -11,6 +12,8 @@ export interface PackItem {
   category: string;
   description: string;
   score: number;
+  edition?: Edition;
+  maxSupply?: number;
 }
 export interface Pack {
   id: string;

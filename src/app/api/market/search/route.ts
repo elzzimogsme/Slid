@@ -10,6 +10,7 @@ export const GET = route({ auth: 'optional' }, async ({ ctx, url }) => {
     category: sp.get('category') || undefined,
     packId: sp.get('pack') || undefined,
     seller: sp.get('seller') || undefined,
+    edition: sp.get('edition') || undefined,
     minPrice: num('min'),
     maxPrice: num('max'),
     sort: (sp.get('sort') as MarketQuery['sort']) || 'newest',

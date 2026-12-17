@@ -227,7 +227,7 @@ export const NOTIFICATION_CATEGORIES = ['social', 'messages', 'market', 'trades'
 export function notificationCategory(type: string): (typeof NOTIFICATION_CATEGORIES)[number] {
   if (type === 'message') return 'messages';
   if (type.startsWith('trade')) return 'trades';
-  if (['listing_favorite', 'wishlist', 'purchase', 'sale'].includes(type)) return 'market';
+  if (['listing_favorite', 'wishlist', 'purchase', 'sale', 'price_alert'].includes(type) || type.startsWith('offer')) return 'market';
   if (['achievement', 'level', 'milestone', 'quest'].includes(type)) return 'progress';
   if (type === 'rare_drop') return 'drops';
   return 'social';
