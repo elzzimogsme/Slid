@@ -194,7 +194,7 @@ const nintendo: CatalogPack = {
       rarity,
       units,
       category,
-      image: `/items/${id}.webp`,
+      image: `/items/${id}.svg`,
       description: `${name}, as a fictional digital collectible. Not redeemable for the physical product.`,
     }),
   ),
