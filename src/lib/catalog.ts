@@ -65,7 +65,7 @@ const lambo: CatalogPack = {
   name: '1% Lambo',
   description: 'Chase the raging bull. From brick-built supercars to the hybrid V12 Revuelto.',
   cost: 100,
-  art: '/packs/lambo.svg',
+  art: '/packs/lambo.webp',
   theme: '#F5B83D',
   category: 'Cars',
   collection: 'Raging Bull Collection',
@@ -144,7 +144,62 @@ const ps5: CatalogPack = {
   ),
 };
 
-export const DEFAULT_PACKS: CatalogPack[] = [lambo, ps5];
+// ---------------------------------------------------------------------------------------------
+// Nintendo Switch 2 — drop table from the brief. Odds in units (1,000,000 = 100%): 0.005% = 50 … 9.65% = 96,500.
+// Trademarked product names are used only to describe fictional digital collectibles, as in the PS5 pack.
+// ---------------------------------------------------------------------------------------------
+const nintendo: CatalogPack = {
+  id: 'nintendo-switch-2',
+  name: 'Nintendo Switch 2',
+  description: 'Next-level play. Consoles, bundles, controllers and the games that define the franchise.',
+  cost: 100,
+  art: '/packs/nintendo-switch-2.webp',
+  theme: '#E10F0F',
+  category: 'Gaming',
+  collection: 'Nintendo Collection',
+  tags: ['new'],
+  published: true,
+  items: (
+    [
+      ['nsw-bundle', 'Nintendo Switch 2 Bundle', 'ultra', 50, 'Gaming'],
+      ['nsw-console', 'Nintendo Switch 2 Console', 'ultra', 150, 'Gaming'],
+      ['nsw-mk-bundle', 'Switch 2 Mario Kart Bundle', 'ultra', 300, 'Gaming'],
+      ['nsw-special', 'Switch 2 Special Edition', 'ultra', 500, 'Gaming'],
+      ['nsw-oled-myth', 'Switch OLED', 'mythic', 1_000, 'Gaming'],
+      ['nsw-lite-bundle', 'Switch Lite Bundle', 'mythic', 1_500, 'Gaming'],
+      ['nsw-game-bundle', 'Switch 2 Game Bundle', 'legendary', 2_000, 'Gaming'],
+      ['nsw-pro-2', 'Switch 2 Pro Controller', 'legendary', 3_000, 'Gaming'],
+      ['nsw-oled-epic', 'Switch OLED', 'epic', 5_000, 'Gaming'],
+      ['nsw-lite', 'Switch Lite', 'epic', 7_500, 'Gaming'],
+      ['nsw-zelda', 'Zelda: Tears of the Kingdom', 'epic', 10_000, 'Gaming'],
+      ['nsw-mk-world', 'Mario Kart World', 'epic', 12_500, 'Gaming'],
+      ['nsw-pro', 'Nintendo Switch Pro Controller', 'rare', 20_000, 'Gaming'],
+      ['nsw-voucher', 'Nintendo Switch Game Voucher', 'rare', 30_000, 'Gaming'],
+      ['nsw-jamboree', 'Super Mario Party Jamboree', 'rare', 40_000, 'Gaming'],
+      ['nsw-case-carry', 'Nintendo Switch Carrying Case', 'rare', 50_000, 'Gaming'],
+      ['nsw-nso', 'Nintendo Switch Online 12 Months', 'common', 120_000, 'Gaming'],
+      ['nsw-wrist', 'Joy-Con Wrist Straps', 'common', 110_000, 'Accessories'],
+      ['nsw-protector', 'Screen Protector', 'common', 100_000, 'Accessories'],
+      ['nsw-case', 'Nintendo Switch Case', 'common', 100_000, 'Accessories'],
+      ['nsw-keychain', 'Mario Keychain', 'common', 100_000, 'Accessories'],
+      ['nsw-stickers', 'Nintendo Stickers', 'common', 100_000, 'Accessories'],
+      ['nsw-lanyard', 'Nintendo Lanyard', 'common', 90_000, 'Accessories'],
+      ['nsw-mystery', 'Nintendo Mystery Accessory', 'common', 96_500, 'Accessories'],
+    ] as [string, string, Rarity, number, Category][]
+  ).map(([id, name, rarity, units, category]) =>
+    withScore({
+      id,
+      name,
+      rarity,
+      units,
+      category,
+      image: `/items/${id}.webp`,
+      description: `${name}, as a fictional digital collectible. Not redeemable for the physical product.`,
+    }),
+  ),
+};
+
+export const DEFAULT_PACKS: CatalogPack[] = [lambo, ps5, nintendo];
 
 export function validatePackOdds(items: { units: number }[]): { ok: boolean; total: number } {
   const total = items.reduce((a, i) => a + i.units, 0);
