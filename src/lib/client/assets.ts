@@ -5,7 +5,18 @@
 const BASE: string = import.meta.env.BASE_URL || '/';
 const ASSET = /^\/(items|packs|brand)\//;
 
-export const asset = (p: string) => (ASSET.test(p) ? BASE + p.slice(1) : p);
+/**
+ * Art files that were replaced after launch. A live database seeded before the change still stores the old path
+ * (packs are only seeded once), so old paths are pointed at the current file here as well as by runPackSync.
+ */
+const RENAMED: Record<string, string> = {
+  '/packs/lambo.svg': '/packs/lambo.webp',
+};
+
+export const asset = (p: string) => {
+  const q = RENAMED[p] ?? p;
+  return ASSET.test(q) ? BASE + q.slice(1) : q;
+};
 
 /** Deep-maps catalog image paths in API/Firestore data. */
 export function rebase<T>(v: T): T {
