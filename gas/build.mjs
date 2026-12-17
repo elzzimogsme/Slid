@@ -52,3 +52,13 @@ const result = await build({
 });
 copyFileSync(join(here, 'appsscript.json'), join(here, 'dist', 'appsscript.json'));
 console.log('built', outfile, (readFileSync(outfile).length / 1024).toFixed(0) + ' KB');
+
+// The Apps Script editor's parser rejects backslash-escaped backticks that some bundled libraries emit
+// (e.g. zod's error text). \u0060 is the same character and is valid everywhere, so swap them out.
+{
+  const { readFileSync: rd, writeFileSync: wr } = await import('node:fs');
+  const code = rd(outfile, 'utf8').split('\\`').join('\\u0060');
+  wr(outfile, code);
+  new Function(code); // must still parse
+  console.log('patched escaped backticks; bundle parses');
+}
