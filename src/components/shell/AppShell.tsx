@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { Avatar, Button, Coins, cn } from '@/components/ui';
+import { asset } from '@/lib/client/assets';
 import { getPrefs, setPrefs, sfx, subscribePrefs } from '@/lib/client/sound';
 import { levelProgress } from '@/lib/levels';
 import { LiveRail, LiveTicker } from './LiveOpens';
@@ -37,8 +38,8 @@ function active(path: string, href: string) {
 function Logo() {
   return (
     <Link href="/" className="group flex items-center gap-1.5" aria-label="slid home">
-      <span className="grid h-8 w-8 place-items-center rounded-lg bg-lime text-[15px] font-black text-ink transition-transform group-hover:-rotate-6">s</span>
-      <span className="text-[22px] font-black tracking-tight">slid</span>
+      <img src={asset('/brand/logo.png')} alt="" className="h-9 w-auto transition-transform group-hover:-rotate-6" />
+      <span className="sr-only">slid</span>
     </Link>
   );
 }

@@ -3,7 +3,7 @@
  * so image paths that start with "/" (catalog art such as /items/x.webp) are made relative to the page.
  */
 const BASE: string = import.meta.env.BASE_URL || '/';
-const ASSET = /^\/(items|packs)\//;
+const ASSET = /^\/(items|packs|brand)\//;
 
 export const asset = (p: string) => (ASSET.test(p) ? BASE + p.slice(1) : p);
 
