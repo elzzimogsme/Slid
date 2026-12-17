@@ -10,13 +10,17 @@ import { ODDS_TOTAL, pickByRoll } from '@/lib/catalog';
 import { RARITY_META, rarityRank } from '@/lib/rarity';
 import { XP } from '@/lib/levels';
 
-export const ALLOWED_QTY = [1, 2, 5, 10] as const;
+/** 2 stays accepted for older clients; the site offers x1, x3, x5 and x10. */
+export const ALLOWED_QTY = [1, 2, 3, 5, 10] as const;
+
+/** Leaderboard points for the "Rarest pulls" board. Common to rare pulls earn nothing. */
+export const RARITY_POINTS: Partial<Record<string, number>> = { epic: 1, legendary: 4, mythic: 15, ultra: 50 };
 
 export interface OpenResult {
   cost: number;
   coins: number;
   packVersion: number;
-  openings: { openingId: string; inventoryId: string; itemId: string; rarity: string; roll: number }[];
+  openings: { openingId: string; inventoryId: string; itemId: string; rarity: string; roll: number; isNew: boolean }[];
 }
 
 /** Cryptographically secure roll in [0, ODDS_TOTAL). Every opening is independent: no pity, no hidden weighting. */
@@ -27,7 +31,7 @@ export function secureRoll(): number {
 const MILESTONES = [25, 50, 75, 100];
 
 export async function openPacks(uid: string, packId: string, qty: number, requestId: string): Promise<OpenResult & { duplicate?: boolean }> {
-  if (!(ALLOWED_QTY as readonly number[]).includes(qty)) throw fail(400, 'bad_quantity', 'You can open 1, 2, 5 or 10 packs at a time.');
+  if (!(ALLOWED_QTY as readonly number[]).includes(qty)) throw fail(400, 'bad_quantity', 'You can open 1, 3, 5 or 10 packs at a time.');
   const cached = await getPack(packId);
   if (!cached || !cached.published) throw fail(404, 'pack_not_found', 'That pack is not available.');
   const quests = await getActiveQuests();
@@ -64,7 +68,9 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
         avatar: actor.privacy.liveOpens ? actor.profile.avatar ?? null : null,
         itemId: item.id, name: item.name, image: item.image, rarity: item.rarity, packId, packName: pack.name, packArt: pack.art, at: now,
       });
-      openings.push({ openingId: openingRef.id, inventoryId: invRef.id, itemId: item.id, rarity: item.rarity, roll });
+      // "New" = never discovered before this opening (a later copy in the same batch counts as a duplicate).
+      const isNew = !actor.discovered[item.id];
+      openings.push({ openingId: openingRef.id, inventoryId: invRef.id, itemId: item.id, rarity: item.rarity, roll, isNew });
 
       const rank = rarityRank(item.rarity);
       actor.stat('packsOpened');
@@ -75,6 +81,7 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
       if (item.rarity === 'legendary') actor.stat('legendaryFinds');
       if (item.rarity === 'mythic') actor.stat('mythicFinds');
       if (item.rarity === 'ultra') actor.stat('ultraFinds');
+      actor.board('rarity', RARITY_POINTS[item.rarity] ?? 0);
       actor.event('open_pack');
       actor.event('discover_item');
       if (rank >= rarityRank('rare')) actor.event('discover_rare_plus');
@@ -124,7 +131,7 @@ export async function openPacks(uid: string, packId: string, qty: number, reques
 
 /** Demo spin: same server-side odds, nothing is charged or stored. */
 export async function demoRoll(packId: string, qty: number) {
-  if (!(ALLOWED_QTY as readonly number[]).includes(qty)) throw fail(400, 'bad_quantity', 'You can open 1, 2, 5 or 10 packs at a time.');
+  if (!(ALLOWED_QTY as readonly number[]).includes(qty)) throw fail(400, 'bad_quantity', 'You can open 1, 3, 5 or 10 packs at a time.');
   const pack = await getPack(packId);
   if (!pack || !pack.published) throw fail(404, 'pack_not_found', 'That pack is not available.');
   return {

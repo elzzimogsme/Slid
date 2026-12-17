@@ -145,9 +145,18 @@ describe('packs, coins and inventory', () => {
     expect(inv.data.items).toHaveLength(okCount);
   });
 
-  it('only allows 1, 2, 5 or 10 at a time and rejects unknown packs', async () => {
+  it('only allows 1, 3, 5 or 10 at a time (2 kept for older clients) and rejects unknown packs', async () => {
     const a = await player('qty');
-    expect((await call(open.POST, { token: a.idToken, params: { id: 'lambo' }, body: { qty: 3, requestId: rid() } })).error).toBe('bad_quantity');
+    expect((await call(open.POST, { token: a.idToken, params: { id: 'lambo' }, body: { qty: 4, requestId: rid() } })).error).toBe('bad_quantity');
+    const three = await call(open.POST, { token: a.idToken, params: { id: 'lambo' }, body: { qty: 3, requestId: rid() } });
+    expect(three.error).toBeUndefined();
+    expect(three.data.openings).toHaveLength(3);
+    // Duplicate detection: isNew is true only for the first copy of an item ever owned.
+    const seen = new Set<string>();
+    for (const o of three.data.openings) {
+      expect(o.isNew).toBe(!seen.has(o.itemId));
+      seen.add(o.itemId);
+    }
     expect((await call(open.POST, { token: a.idToken, params: { id: 'nope' }, body: { qty: 1, requestId: rid() } })).error).toBe('pack_not_found');
   });
 

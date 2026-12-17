@@ -47,7 +47,7 @@ export async function createListing(
   input: { inventoryId: string; price: number; description?: string; wanted?: string[]; tags?: string[] },
   requestId: string,
 ) {
-  await rateLimit(`listing:${uid}`, 10, 3600, 'You have created a lot of listings. Try again later.');
+  await rateLimit(`listing:${uid}`, 30, 3600, 'You have created a lot of listings. Try again later.');
   if (!Number.isInteger(input.price) || input.price < 1 || input.price > MAX_PRICE) throw fail(400, 'bad_price', `Price must be between 1 and ${MAX_PRICE.toLocaleString()} Slid Coins.`);
   let description = '';
   if (input.description?.trim()) {

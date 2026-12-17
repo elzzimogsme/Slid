@@ -144,34 +144,72 @@ export function CollectibleCard({
   );
 }
 
-export function PackCard({ pack, priority }: { pack: { id: string; name: string; art: string; cost: number; tags: string[]; items: unknown[]; theme: string; opens?: number }; priority?: boolean }) {
+export interface PackCardData {
+  id: string;
+  name: string;
+  art: string;
+  cost: number;
+  tags: string[];
+  items: { rarity?: Rarity; units?: number; name?: string }[];
+  theme: string;
+  opens?: number;
+  category?: string;
+}
+
+/** Pack tile: the artwork is the hero, lit by the pack's own colour, with the top prize and price in the card. */
+export function PackCard({ pack, priority, trending, size = 'md' }: { pack: PackCardData; priority?: boolean; trending?: boolean; size?: 'md' | 'lg' }) {
+  const top = [...pack.items].filter((i) => i.units).sort((a, b) => (a.units ?? 0) - (b.units ?? 0))[0];
+  const topMeta = top?.rarity ? RARITY_META[top.rarity] : null;
   return (
-    <Link href={`/packs/${pack.id}`} onMouseEnter={() => sfx.hover()} onClick={() => sfx.packSelect()} className="group block">
-      <motion.div whileHover={{ y: -6 }} transition={{ type: 'spring', stiffness: 300, damping: 22 }} className="relative">
-        <div
-          className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-line/70 bg-card"
-          style={{ boxShadow: `0 20px 50px -24px ${pack.theme}aa` }}
-        >
-          <div className="absolute inset-0 opacity-60 transition-opacity group-hover:opacity-90" style={{ background: `radial-gradient(70% 55% at 50% 45%, ${pack.theme}55, transparent 70%)` }} />
+    <Link href={`/packs/${pack.id}`} onMouseEnter={() => sfx.hover()} onClick={() => sfx.packSelect()} className="group block focus-visible:outline-none" aria-label={`${pack.name}, ${pack.cost} coins`}>
+      <motion.div
+        whileHover={{ y: -6 }}
+        transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+        className="relative overflow-hidden rounded-2xl border border-line/70 bg-card transition-[border-color,box-shadow] duration-300 group-hover:border-white/15 group-focus-visible:ring-2 group-focus-visible:ring-lime"
+        style={{ boxShadow: `0 24px 60px -30px ${pack.theme}cc` }}
+      >
+        <div className="absolute inset-0 opacity-70 transition-opacity duration-300 group-hover:opacity-100" style={{ background: `radial-gradient(75% 55% at 50% 40%, ${pack.theme}50, transparent 72%)` }} />
+        <div className="absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${pack.theme}aa, transparent)` }} />
+        <div className={cn('relative', size === 'lg' ? 'aspect-[4/5]' : 'aspect-[5/6]')}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={pack.art}
             alt={`${pack.name} pack`}
             loading={priority ? 'eager' : 'lazy'}
-            className="relative h-full w-full object-contain p-3 transition-transform duration-500 group-hover:scale-[1.04]"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-contain p-5 drop-shadow-[0_24px_30px_rgba(0,0,0,0.55)] transition-transform duration-500 ease-out group-hover:-rotate-2 group-hover:scale-[1.06]"
           />
-          <div className="absolute left-3 top-3 flex gap-1.5">
+          {/* light sweep */}
+          <div className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/[0.07] to-transparent transition-transform duration-1000 group-hover:translate-x-full" />
+          <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
             {pack.tags.includes('new') && <span className="rounded-md bg-lime px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ink">New</span>}
-            {pack.tags.includes('featured') && <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur">Featured</span>}
+            {trending && <span className="rounded-md bg-[#ff7a45] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">Trending</span>}
+            {pack.tags.includes('featured') && <span className="rounded-md bg-black/45 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur">Featured</span>}
             {pack.tags.includes('limited') && <span className="rounded-md bg-r-mythic/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">Limited</span>}
           </div>
+          {topMeta && top?.units ? (
+            <span
+              className="absolute right-3 top-3 rounded-md bg-black/45 px-2 py-0.5 text-[10px] font-bold tabular-nums backdrop-blur"
+              style={{ color: topMeta.color }}
+              title={`Rarest collectible: ${top.name ?? topMeta.label} (${formatOdds(top.units)})`}
+            >
+              {formatOdds(top.units)}
+            </span>
+          ) : null}
         </div>
-        <div className="mt-3 flex items-center justify-between gap-2 px-1">
+        <div className="relative flex items-center justify-between gap-3 border-t border-white/[0.06] bg-ink-2/70 px-4 py-3 backdrop-blur">
           <div className="min-w-0">
-            <p className="truncate text-[15px] font-semibold">{pack.name}</p>
-            <p className="text-xs text-muted">{pack.items.length} collectibles</p>
+            <p className="truncate text-[15px] font-semibold leading-tight">{pack.name}</p>
+            <p className="mt-0.5 text-xs text-muted">
+              {pack.items.length} collectibles{pack.opens ? ` · ${pack.opens.toLocaleString()} opened` : ''}
+            </p>
           </div>
-          <Coins value={pack.cost} className="rounded-lg bg-white/[0.06] px-2.5 py-1 text-sm" />
+          <span className="relative h-8 shrink-0 overflow-hidden">
+            <span className="flex h-8 items-center rounded-lg bg-white/[0.07] px-2.5 transition-transform duration-300 group-hover:-translate-y-full">
+              <Coins value={pack.cost} className="text-sm" />
+            </span>
+            <span className="absolute inset-x-0 top-full flex h-8 items-center justify-center rounded-lg bg-lime px-3 text-sm font-semibold text-ink transition-transform duration-300 group-hover:-translate-y-full">Open</span>
+          </span>
         </div>
       </motion.div>
     </Link>

@@ -32,39 +32,40 @@ import * as r29 from '@/app/api/global-opens/route';
 import * as r30 from '@/app/api/health/route';
 import * as r31 from '@/app/api/inventory/route';
 import * as r32 from '@/app/api/inventory/[id]/favorite/route';
-import * as r33 from '@/app/api/leaderboard/route';
-import * as r34 from '@/app/api/market/route';
-import * as r35 from '@/app/api/market/listings/route';
-import * as r36 from '@/app/api/market/listings/[id]/route';
-import * as r37 from '@/app/api/market/listings/[id]/buy/route';
-import * as r38 from '@/app/api/market/listings/[id]/favorite/route';
-import * as r39 from '@/app/api/market/mine/route';
-import * as r40 from '@/app/api/market/reviews/route';
-import * as r41 from '@/app/api/market/saved-searches/route';
-import * as r42 from '@/app/api/market/search/route';
-import * as r43 from '@/app/api/me/route';
-import * as r44 from '@/app/api/messages/route';
-import * as r45 from '@/app/api/messages/[id]/route';
-import * as r46 from '@/app/api/notifications/route';
-import * as r47 from '@/app/api/notifications/settings/route';
-import * as r48 from '@/app/api/packs/route';
-import * as r49 from '@/app/api/packs/[id]/route';
-import * as r50 from '@/app/api/packs/[id]/demo/route';
-import * as r51 from '@/app/api/packs/[id]/open/route';
-import * as r52 from '@/app/api/packs/[id]/visit/route';
-import * as r53 from '@/app/api/quests/route';
-import * as r54 from '@/app/api/quests/[id]/claim/route';
-import * as r55 from '@/app/api/reports/route';
-import * as r56 from '@/app/api/rewards/daily/route';
-import * as r57 from '@/app/api/trades/route';
-import * as r58 from '@/app/api/trades/[id]/route';
-import * as r59 from '@/app/api/trades/preview/route';
-import * as r60 from '@/app/api/users/[username]/route';
-import * as r61 from '@/app/api/users/[username]/follow/route';
-import * as r62 from '@/app/api/users/[username]/inventory/route';
-import * as r63 from '@/app/api/users/[username]/wishlist/route';
-import * as r64 from '@/app/api/users/search/route';
-import * as r65 from '@/app/api/wishlist/route';
+import * as r33 from '@/app/api/items/[id]/route';
+import * as r34 from '@/app/api/leaderboard/route';
+import * as r35 from '@/app/api/market/route';
+import * as r36 from '@/app/api/market/listings/route';
+import * as r37 from '@/app/api/market/listings/[id]/route';
+import * as r38 from '@/app/api/market/listings/[id]/buy/route';
+import * as r39 from '@/app/api/market/listings/[id]/favorite/route';
+import * as r40 from '@/app/api/market/mine/route';
+import * as r41 from '@/app/api/market/reviews/route';
+import * as r42 from '@/app/api/market/saved-searches/route';
+import * as r43 from '@/app/api/market/search/route';
+import * as r44 from '@/app/api/me/route';
+import * as r45 from '@/app/api/messages/route';
+import * as r46 from '@/app/api/messages/[id]/route';
+import * as r47 from '@/app/api/notifications/route';
+import * as r48 from '@/app/api/notifications/settings/route';
+import * as r49 from '@/app/api/packs/route';
+import * as r50 from '@/app/api/packs/[id]/route';
+import * as r51 from '@/app/api/packs/[id]/demo/route';
+import * as r52 from '@/app/api/packs/[id]/open/route';
+import * as r53 from '@/app/api/packs/[id]/visit/route';
+import * as r54 from '@/app/api/quests/route';
+import * as r55 from '@/app/api/quests/[id]/claim/route';
+import * as r56 from '@/app/api/reports/route';
+import * as r57 from '@/app/api/rewards/daily/route';
+import * as r58 from '@/app/api/trades/route';
+import * as r59 from '@/app/api/trades/[id]/route';
+import * as r60 from '@/app/api/trades/preview/route';
+import * as r61 from '@/app/api/users/[username]/route';
+import * as r62 from '@/app/api/users/[username]/follow/route';
+import * as r63 from '@/app/api/users/[username]/inventory/route';
+import * as r64 from '@/app/api/users/[username]/wishlist/route';
+import * as r65 from '@/app/api/users/search/route';
+import * as r66 from '@/app/api/wishlist/route';
 
 export const ROUTES: { segs: string[]; mod: Record<string, unknown> }[] = [
   { segs: ["account"], mod: r0 },
@@ -100,37 +101,38 @@ export const ROUTES: { segs: string[]; mod: Record<string, unknown> }[] = [
   { segs: ["health"], mod: r30 },
   { segs: ["inventory"], mod: r31 },
   { segs: ["inventory","[id]","favorite"], mod: r32 },
-  { segs: ["leaderboard"], mod: r33 },
-  { segs: ["market"], mod: r34 },
-  { segs: ["market","listings"], mod: r35 },
-  { segs: ["market","listings","[id]"], mod: r36 },
-  { segs: ["market","listings","[id]","buy"], mod: r37 },
-  { segs: ["market","listings","[id]","favorite"], mod: r38 },
-  { segs: ["market","mine"], mod: r39 },
-  { segs: ["market","reviews"], mod: r40 },
-  { segs: ["market","saved-searches"], mod: r41 },
-  { segs: ["market","search"], mod: r42 },
-  { segs: ["me"], mod: r43 },
-  { segs: ["messages"], mod: r44 },
-  { segs: ["messages","[id]"], mod: r45 },
-  { segs: ["notifications"], mod: r46 },
-  { segs: ["notifications","settings"], mod: r47 },
-  { segs: ["packs"], mod: r48 },
-  { segs: ["packs","[id]"], mod: r49 },
-  { segs: ["packs","[id]","demo"], mod: r50 },
-  { segs: ["packs","[id]","open"], mod: r51 },
-  { segs: ["packs","[id]","visit"], mod: r52 },
-  { segs: ["quests"], mod: r53 },
-  { segs: ["quests","[id]","claim"], mod: r54 },
-  { segs: ["reports"], mod: r55 },
-  { segs: ["rewards","daily"], mod: r56 },
-  { segs: ["trades"], mod: r57 },
-  { segs: ["trades","[id]"], mod: r58 },
-  { segs: ["trades","preview"], mod: r59 },
-  { segs: ["users","[username]"], mod: r60 },
-  { segs: ["users","[username]","follow"], mod: r61 },
-  { segs: ["users","[username]","inventory"], mod: r62 },
-  { segs: ["users","[username]","wishlist"], mod: r63 },
-  { segs: ["users","search"], mod: r64 },
-  { segs: ["wishlist"], mod: r65 },
+  { segs: ["items","[id]"], mod: r33 },
+  { segs: ["leaderboard"], mod: r34 },
+  { segs: ["market"], mod: r35 },
+  { segs: ["market","listings"], mod: r36 },
+  { segs: ["market","listings","[id]"], mod: r37 },
+  { segs: ["market","listings","[id]","buy"], mod: r38 },
+  { segs: ["market","listings","[id]","favorite"], mod: r39 },
+  { segs: ["market","mine"], mod: r40 },
+  { segs: ["market","reviews"], mod: r41 },
+  { segs: ["market","saved-searches"], mod: r42 },
+  { segs: ["market","search"], mod: r43 },
+  { segs: ["me"], mod: r44 },
+  { segs: ["messages"], mod: r45 },
+  { segs: ["messages","[id]"], mod: r46 },
+  { segs: ["notifications"], mod: r47 },
+  { segs: ["notifications","settings"], mod: r48 },
+  { segs: ["packs"], mod: r49 },
+  { segs: ["packs","[id]"], mod: r50 },
+  { segs: ["packs","[id]","demo"], mod: r51 },
+  { segs: ["packs","[id]","open"], mod: r52 },
+  { segs: ["packs","[id]","visit"], mod: r53 },
+  { segs: ["quests"], mod: r54 },
+  { segs: ["quests","[id]","claim"], mod: r55 },
+  { segs: ["reports"], mod: r56 },
+  { segs: ["rewards","daily"], mod: r57 },
+  { segs: ["trades"], mod: r58 },
+  { segs: ["trades","[id]"], mod: r59 },
+  { segs: ["trades","preview"], mod: r60 },
+  { segs: ["users","[username]"], mod: r61 },
+  { segs: ["users","[username]","follow"], mod: r62 },
+  { segs: ["users","[username]","inventory"], mod: r63 },
+  { segs: ["users","[username]","wishlist"], mod: r64 },
+  { segs: ["users","search"], mod: r65 },
+  { segs: ["wishlist"], mod: r66 },
 ];

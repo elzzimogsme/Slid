@@ -102,6 +102,11 @@ export class Actor {
     if (key) this.lb[key] = (this.lb[key] ?? 0) + n;
   }
 
+  /** Leaderboard-only counter (no profile stat), e.g. rarity points. */
+  board(key: string, n: number) {
+    if (n) this.lb[key] = (this.lb[key] ?? 0) + n;
+  }
+
   event(e: QuestEvent, n = 1) {
     this.events.set(e, (this.events.get(e) ?? 0) + n);
   }

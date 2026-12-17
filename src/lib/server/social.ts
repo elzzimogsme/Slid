@@ -8,6 +8,7 @@ import { serializeProfile, type PublicProfile } from './account';
 import { serializeInv } from './progression';
 import { moderateText } from '@/lib/moderation';
 import { XP } from '@/lib/levels';
+import { rarityRank, type Rarity } from '@/lib/rarity';
 
 const db = () => adminDb();
 export const pairKey = (a: string, b: string) => [a, b].sort().join('_');
@@ -627,19 +628,35 @@ export async function profilePage(viewer: string | null, username: string) {
     const docs = await db().getAll(...profile.showcase.map((id) => db().collection('inventory').doc(id)));
     showcase = docs.filter((d) => d.exists && d.data()!.uid === uid).map(serializeInv);
   }
-  const [listings, reviews] = restricted
-    ? [null, null]
+  const canSeeInv = canSee(priv.inventory);
+  const canSeeActivity = canSee(priv.activity ?? 'public');
+  const [listings, reviews, invSnap, actSnap] = restricted
+    ? [null, null, null, null]
     : await Promise.all([
         db().collection('marketListings').where('sellerUid', '==', uid).where('status', '==', 'active').orderBy('createdAt', 'desc').limit(12).get(),
         db().collection('reviews').where('sellerUid', '==', uid).orderBy('at', 'desc').limit(10).get(),
+        canSeeInv ? db().collection('inventory').where('uid', '==', uid).limit(1000).get() : null,
+        canSeeActivity ? db().collection('activity').where('uid', '==', uid).orderBy('at', 'desc').limit(12).get() : null,
       ]);
+  // Their rarest collectibles: shown when the owner hasn't pinned a showcase yet.
+  const top = invSnap
+    ? invSnap.docs
+        .map(serializeInv)
+        .sort((a, b) => rarityRank(b.rarity as Rarity) - rarityRank(a.rarity as Rarity) || a.units - b.units)
+        .slice(0, 10)
+    : [];
+  const activity = (actSnap?.docs ?? [])
+    .filter((d) => self || d.data().visibility === 'public' || (d.data().visibility === 'friends' && friend))
+    .map((d) => ({ id: d.id, type: d.data().type, text: d.data().text, image: d.data().image ?? null, rarity: d.data().rarity ?? null, link: d.data().link ?? null, at: d.data().at.toMillis() }));
   return {
     profile: restricted ? { ...profile, bio: '', stats: null, showcase: [], badges: profile.badges.slice(0, 1) } : profile,
     restricted,
     relationship,
     following,
     blockedByMe: iBlocked,
-    canViewInventory: canSee(priv.inventory),
+    canViewInventory: canSeeInv,
+    top,
+    activity,
     canViewWishlist: self || priv.wishlist !== 'private',
     showcase,
     listings: listings?.docs.map((d) => listingCard(d)) ?? [],

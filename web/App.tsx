@@ -1,4 +1,5 @@
 import { Component, useEffect, type ComponentType, type ReactNode } from 'react';
+import { motion } from 'framer-motion';
 import { Providers } from '@/components/providers/Providers';
 import { AppShell } from '@/components/shell/AppShell';
 import { useLocation } from '@/lib/client/route';
@@ -64,7 +65,13 @@ function Routes() {
   }, [path, search, m?.title]);
   return (
     <Boundary resetKey={path}>
-      <ParamsContext.Provider value={m?.params ?? {}}>{m ? <m.Page /> : <NotFound />}</ParamsContext.Provider>
+      <ParamsContext.Provider value={m?.params ?? {}}>
+        {/* Keyed on the path so every navigation fades in. Opacity only: a transform here would break the
+            position:fixed overlays (pack opening, modals) that pages render. No exit animation keeps navigation instant. */}
+        <motion.div key={path} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25, ease: 'easeOut' }}>
+          {m ? <m.Page /> : <NotFound />}
+        </motion.div>
+      </ParamsContext.Provider>
     </Boundary>
   );
 }

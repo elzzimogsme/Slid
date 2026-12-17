@@ -810,6 +810,11 @@ interface Economy {
   transferred: number;
   byReason: { reason: string; created: number; destroyed: number; count: number }[];
   distribution: { range: string; users: number }[];
+  watch?: {
+    threshold: number;
+    large: { id: string; uid: string; username: string; delta: number; reason: string; at: number }[];
+    topPlayerEarners: { uid: string; username: string; fromPlayers: number; earned: number; entries: number; share: number }[];
+  };
   rewardConfig: { startCoins: number; quests: number };
 }
 export function EconomyPanel() {
@@ -864,6 +869,61 @@ export function EconomyPanel() {
           </table>
         </Card>
       </div>
+      {d.watch && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card className="p-4">
+            <SectionTitle title="Large movements" sub={`Single ledger entries of ${d.watch.threshold.toLocaleString()}+ coins in the sample`} />
+            {d.watch.large.length ? (
+              <ul className="mt-3 space-y-1 text-sm">
+                {d.watch.large.map((x) => (
+                  <li key={x.id} className="flex items-center justify-between gap-3 rounded bg-warn/[0.06] px-2 py-1.5">
+                    <Link href={`/u/${x.username}`} className="truncate font-medium hover:underline">
+                      {x.username}
+                    </Link>
+                    <span className="truncate text-xs text-muted">{x.reason}</span>
+                    <span className={cn('tabular-nums font-semibold', x.delta > 0 ? 'text-lime' : 'text-danger')}>
+                      {x.delta > 0 ? '+' : ''}
+                      {x.delta.toLocaleString()}
+                    </span>
+                    <span className="w-16 text-right text-xs text-muted">{timeAgo(x.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-sm text-muted">Nothing above the threshold.</p>
+            )}
+          </Card>
+          <Card className="p-4">
+            <SectionTitle title="Top earners from other players" sub="Coins received from marketplace sales and trades. Review high shares for possible coin pushing between accounts." />
+            {d.watch.topPlayerEarners.length ? (
+              <table className="mt-3 w-full text-sm">
+                <thead className="text-left text-xs text-muted">
+                  <tr>
+                    <th className="pb-1">Player</th>
+                    <th className="pb-1 text-right">From players</th>
+                    <th className="pb-1 text-right">Share of earnings</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.watch.topPlayerEarners.map((u) => (
+                    <tr key={u.uid} className={cn('border-t border-line/50', u.share >= 80 && u.fromPlayers >= 2000 && 'bg-warn/10')}>
+                      <td className="py-1">
+                        <Link href={`/u/${u.username}`} className="hover:underline">
+                          {u.username}
+                        </Link>
+                      </td>
+                      <td className="py-1 text-right tabular-nums">{u.fromPlayers.toLocaleString()}</td>
+                      <td className="py-1 text-right tabular-nums text-muted">{u.share}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="mt-3 text-sm text-muted">No player-to-player earnings in the sample.</p>
+            )}
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

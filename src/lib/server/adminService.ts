@@ -255,6 +255,33 @@ export async function economy() {
   const purchases = byReason.get('market_purchase')?.destroyed ?? 0;
   const sales = byReason.get('market_sale')?.created ?? 0;
   sunk += purchases - sales;
+  // Watchlist: large single movements and players whose earnings in this sample come mostly from other players
+  // (marketplace sales and trades). These are signals for a human to review, never automatic penalties.
+  const perUser = new Map<string, { earned: number; fromPlayers: number; entries: number }>();
+  for (const doc of recent.docs) {
+    const { uid, delta, reason } = doc.data();
+    if (!uid || delta <= 0) continue;
+    const key = String(reason).split(':')[0];
+    const u = perUser.get(uid) ?? { earned: 0, fromPlayers: 0, entries: 0 };
+    u.earned += delta;
+    u.entries++;
+    if (key === 'market_sale' || key === 'trade_in') u.fromPlayers += delta;
+    perUser.set(uid, u);
+  }
+  const LARGE = 5000;
+  const large = recent.docs.filter((doc) => Math.abs(doc.data().delta) >= LARGE).slice(0, 15);
+  const earners = [...perUser.entries()].filter(([, v]) => v.fromPlayers > 0).sort((a, b) => b[1].fromPlayers - a[1].fromPlayers).slice(0, 10);
+  const watchUids = [...new Set([...large.map((x) => x.data().uid as string), ...earners.map(([uid]) => uid)])].filter(Boolean);
+  const names = new Map<string, string>();
+  if (watchUids.length) {
+    const profs = await d.getAll(...watchUids.map((uid) => d.collection('profiles').doc(uid)));
+    for (const p of profs) names.set(p.id, p.exists ? (p.data()!.username as string) : p.id);
+  }
+  const watch = {
+    threshold: LARGE,
+    large: large.map((x) => ({ id: x.id, uid: x.data().uid as string, username: names.get(x.data().uid) ?? x.data().uid, delta: x.data().delta as number, reason: String(x.data().reason), at: x.data().at.toMillis() as number })),
+    topPlayerEarners: earners.map(([uid, v]) => ({ uid, username: names.get(uid) ?? uid, fromPlayers: v.fromPlayers, earned: v.earned, entries: v.entries, share: v.earned ? Math.round((v.fromPlayers / v.earned) * 100) : 0 })),
+  };
   const buckets = [0, 100, 500, 1000, 5000, 20000, Infinity];
   const dist = await Promise.all(
     buckets.slice(0, -1).map(async (lo, i) => {
@@ -273,6 +300,7 @@ export async function economy() {
     transferred: Math.round(transferred),
     byReason: [...byReason.entries()].map(([reason, v]) => ({ reason, ...v })).sort((a, b) => b.created + b.destroyed - (a.created + a.destroyed)),
     distribution: dist,
+    watch,
     rewardConfig: { startCoins: (await import('@/lib/catalog')).START_COINS, quests: (await getAllQuests()).filter((q) => q.active).length },
   };
 }

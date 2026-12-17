@@ -26,6 +26,8 @@ import LegalRoute from '@/app/legal/[slug]/page';
 import SupportPage from '@/app/support/page';
 import FaqPage from '@/app/faq/page';
 import AboutPage from '@/app/about/page';
+import ItemPage from '@/app/item/[id]/page';
+import WalletPage from '@/app/wallet/page';
 
 export const ROUTES: { path: string; title: string; Page: ComponentType }[] = [
   { path: '/', title: '', Page: HomePage },
@@ -33,6 +35,8 @@ export const ROUTES: { path: string; title: string; Page: ComponentType }[] = [
   { path: '/packs/:id', title: 'Pack', Page: PackPage },
   { path: '/auth', title: 'Sign in', Page: AuthPage },
   { path: '/inventory', title: 'Inventory', Page: InventoryPage },
+  { path: '/item/:id', title: 'Collectible', Page: ItemPage },
+  { path: '/wallet', title: 'Wallet', Page: WalletPage },
   { path: '/quests', title: 'Quests', Page: QuestsPage },
   { path: '/rewards', title: 'Rewards', Page: RewardsPage },
   { path: '/leaderboard', title: 'Leaderboard', Page: LeaderboardPage },

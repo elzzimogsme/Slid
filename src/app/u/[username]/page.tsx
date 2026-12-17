@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { Ban, Calendar, Check, Copy, Gem, Lock, MessageCircle, MoreHorizontal, Package, Settings, Sparkles, Star, Trophy, UserMinus, UserPlus, Users } from 'lucide-react';
+import { Activity, Ban, Calendar, Check, Copy, Gem, Layers, Lock, MessageCircle, MoreHorizontal, Package, Settings, Share2, ShoppingBag, Sparkles, Star, Trophy, UserMinus, UserPlus, Users } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/Toasts';
 import { CollectibleCard } from '@/components/items';
@@ -11,7 +11,8 @@ import { InspectOverlay } from '@/components/Inspect';
 import { ReportDialog } from '@/components/social/Report';
 import { ListingTile } from '@/components/market/ListingTile';
 import { FeedList } from '@/components/social/Feed';
-import { Avatar, Button, Coins, EmptyState, ErrorBox, Progress, Skeleton, Tabs, cn, timeAgo } from '@/components/ui';
+import { Avatar, Button, Coins, EmptyState, Progress, Skeleton, Tabs, cn, timeAgo } from '@/components/ui';
+import { RARITY_META, type Rarity } from '@/lib/rarity';
 import { api, errMsg } from '@/lib/client/api';
 import { sfx } from '@/lib/client/sound';
 import { BANNERS, levelProgress } from '@/lib/levels';
@@ -28,6 +29,8 @@ interface PageData {
   canViewWishlist: boolean;
   showcase: InvItem[];
   listings: ListingCard[];
+  top?: InvItem[];
+  activity?: { id: string; type: string; text: string; image: string | null; rarity: string | null; link: string | null; at: number }[];
   reviews: { id: string; rating: number; text: string; buyer: string; at: number }[];
 }
 
@@ -90,6 +93,19 @@ export default function ProfilePage() {
     }
   }
 
+  async function share() {
+    const url = window.location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: `${d?.profile.username} on slid`, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast.success('Profile link copied');
+      }
+    } catch {
+      /* share sheet dismissed */
+    }
+  }
+
   if (error)
     return (
       <div className="mx-auto max-w-3xl px-4 py-16">
@@ -98,7 +114,7 @@ export default function ProfilePage() {
     );
   if (!d)
     return (
-      <div className="mx-auto max-w-[1200px] space-y-4 px-4 py-8 md:px-6">
+      <div className="mx-auto max-w-[1400px] space-y-4 px-4 py-8 md:px-6">
         <Skeleton className="h-52" />
         <Skeleton className="h-64" />
       </div>
@@ -113,10 +129,15 @@ export default function ProfilePage() {
   const stars = p.reputation.reviewCount ? p.reputation.reviewSum / p.reputation.reviewCount : null;
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-6 md:px-6">
+    <div className="mx-auto max-w-[1400px] px-4 py-6 md:px-6">
       {/* Banner + identity */}
       <section className="overflow-hidden rounded-3xl border border-line/70 bg-ink-2/60">
-        <div className="h-32 md:h-44" style={{ background: BANNERS[p.banner]?.css ?? BANNERS['banner-default'].css }} />
+        <div className="relative h-32 md:h-48" style={{ background: BANNERS[p.banner]?.css ?? BANNERS['banner-default'].css }}>
+          <div className="absolute inset-0 bg-gradient-to-t from-ink-2/80 via-transparent to-transparent" />
+          <button onClick={share} className="absolute right-3 top-3 flex items-center gap-1.5 rounded-lg bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition-colors hover:bg-black/60" aria-label="Share profile">
+            <Share2 className="h-3.5 w-3.5" /> Share
+          </button>
+        </div>
         <div className="relative px-5 pb-5 md:px-8">
           <div className="-mt-12 flex flex-col gap-4 md:-mt-14 md:flex-row md:items-end">
             <Avatar src={p.avatar} name={p.username} size={104} frame={p.frame} online={p.online} className="ring-4 ring-ink-2" />
@@ -252,10 +273,12 @@ export default function ProfilePage() {
 
           {tab === 'overview' && p.stats && (
             <div className="mt-5 space-y-6">
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                <Stat icon={<Gem className="h-4 w-4" />} label="Collection score" value={p.stats.collectionScore} accent />
+                <Stat icon={<Layers className="h-4 w-4" />} label="Collectibles" value={p.stats.itemsCollected} />
                 <Stat icon={<Package className="h-4 w-4" />} label="Packs opened" value={p.stats.packsOpened} />
-                <Stat icon={<Gem className="h-4 w-4" />} label="Collection score" value={p.stats.collectionScore} />
                 <Stat icon={<Sparkles className="h-4 w-4" />} label="Rare+ finds" value={p.stats.rareFinds} />
+                <Stat icon={<ShoppingBag className="h-4 w-4" />} label="Market deals" value={(p.stats.marketSales ?? 0) + (p.stats.marketPurchases ?? 0)} />
                 <Stat icon={<Trophy className="h-4 w-4" />} label="Achievements" value={p.stats.achievements} />
               </div>
               <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
@@ -269,8 +292,17 @@ export default function ProfilePage() {
                         <CollectibleCard key={i.id} item={i} onClick={() => setInspect(i)} />
                       ))}
                     </div>
+                  ) : d.top?.length ? (
+                    <>
+                      <p className="mt-1 text-xs text-muted">{self ? 'Your rarest pulls are shown until you pin a showcase (Inventory → Inspect → Showcase).' : 'Their rarest collectibles.'}</p>
+                      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                        {d.top.slice(0, 5).map((i) => (
+                          <CollectibleCard key={i.id} item={i} onClick={() => setInspect(i)} />
+                        ))}
+                      </div>
+                    </>
                   ) : (
-                    <p className="mt-3 text-sm text-muted">{self ? 'Pin up to 5 collectibles from your inventory (Inspect → Showcase).' : 'Nothing showcased yet.'}</p>
+                    <EmptyState icon={<Star className="h-6 w-6" />} title={self ? 'Your showcase is empty' : 'Nothing showcased yet'} body={self ? 'Open a pack and pin your favourite pulls here.' : undefined} action={self && <Link href="/packs"><Button variant="primary" size="sm">Open a pack</Button></Link>} />
                   )}
                 </div>
                 <div className="space-y-4">
@@ -295,6 +327,35 @@ export default function ProfilePage() {
                   </div>
                 </div>
               </div>
+              {d.activity && d.activity.length > 0 && (
+                <div className="rounded-2xl border border-line/70 bg-card/40 p-5">
+                  <h2 className="flex items-center gap-2 font-bold">
+                    <Activity className="h-4 w-4 text-sky" /> Recent activity
+                  </h2>
+                  <ul className="mt-3 grid gap-2 md:grid-cols-2">
+                    {d.activity.map((a) => {
+                      const color = a.rarity && a.rarity in RARITY_META ? RARITY_META[a.rarity as Rarity].color : undefined;
+                      const body = (
+                        <div className="flex items-center gap-3 rounded-xl bg-ink/50 px-3 py-2.5 transition-colors hover:bg-ink">
+                          {a.image ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={a.image} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" style={color ? { filter: `drop-shadow(0 0 8px ${color}66)` } : undefined} />
+                          ) : (
+                            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/[0.05] text-muted">
+                              <Activity className="h-4 w-4" />
+                            </span>
+                          )}
+                          <p className="min-w-0 flex-1 text-sm text-soft">
+                            <span className="line-clamp-2">{a.text}</span>
+                          </p>
+                          <span className="shrink-0 text-xs text-muted">{timeAgo(a.at)}</span>
+                        </div>
+                      );
+                      return <li key={a.id}>{a.link ? <Link href={a.link}>{body}</Link> : body}</li>;
+                    })}
+                  </ul>
+                </div>
+              )}
               {d.reviews.length > 0 && (
                 <div className="rounded-2xl border border-line/70 bg-card/40 p-5">
                   <h2 className="font-bold">Seller reviews</h2>
@@ -364,13 +425,13 @@ export default function ProfilePage() {
   );
 }
 
-function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
+function Stat({ icon, label, value, accent }: { icon: React.ReactNode; label: string; value: number; accent?: boolean }) {
   return (
-    <div className="rounded-2xl border border-line/70 bg-card/50 p-4">
+    <div className={cn('rounded-2xl border bg-card/50 p-4', accent ? 'border-lime/30 bg-[radial-gradient(90%_120%_at_0%_0%,rgba(183,245,50,0.08),transparent_60%)]' : 'border-line/70')}>
       <p className="flex items-center gap-1.5 text-xs text-muted">
         {icon} {label}
       </p>
-      <p className="mt-1.5 text-xl font-bold tabular-nums">{(value ?? 0).toLocaleString()}</p>
+      <p className={cn('mt-1.5 text-xl font-bold tabular-nums', accent && 'text-lime')}>{(value ?? 0).toLocaleString()}</p>
     </div>
   );
 }

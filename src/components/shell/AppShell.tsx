@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle, Backpack, Bell, ChevronDown, Gift, HelpCircle, LogOut, MessageCircle, Package, Repeat2, Settings, Shield, ShieldAlert,
-  Store, Tag, Target, Trophy, User, Users, Volume2, VolumeX, Home,
+  Store, Tag, Target, Trophy, User, Users, Volume2, VolumeX, Home, Wallet,
 } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { Avatar, Button, Coins, cn } from '@/components/ui';
@@ -20,6 +20,7 @@ const NAV = [
   { href: '/market', label: 'Marketplace', icon: Store },
   { href: '/inventory', label: 'Inventory', icon: Backpack },
   { href: '/quests', label: 'Quests', icon: Target },
+  { href: '/leaderboard', label: 'Leaderboard', icon: Trophy },
   { href: '/community', label: 'Community', icon: Users },
 ];
 const MOBILE_NAV = [
@@ -38,8 +39,8 @@ function active(path: string, href: string) {
 function Logo() {
   return (
     <Link href="/" className="group flex items-center gap-1.5" aria-label="slid home">
-      <img src={asset('/brand/logo.png')} alt="" className="h-9 w-auto transition-transform group-hover:-rotate-6" />
-      <span className="sr-only">slid</span>
+      <img src={asset('/brand/logo.png')} alt="" className="h-8 w-auto drop-shadow-[0_0_14px_rgba(255,255,255,0.18)] transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-105" />
+      <span className="text-[22px] font-black leading-none tracking-tight">slid</span>
     </Link>
   );
 }
@@ -102,6 +103,7 @@ function UserMenu() {
   const items = [
     { href: `/u/${p.username}`, label: 'My Profile', icon: User },
     { href: '/inventory', label: 'Inventory', icon: Backpack },
+    { href: '/wallet', label: 'Wallet & history', icon: Wallet },
     { href: '/friends', label: 'Friends', icon: Users },
     { href: '/market/mine', label: 'Listings', icon: Tag },
     { href: '/trades', label: 'Trades', icon: Repeat2 },
@@ -196,12 +198,16 @@ function UserMenu() {
 function CoinChip() {
   const { coins } = useAuth();
   return (
-    <Link href="/rewards" onClick={() => sfx.coin()} className="group flex items-center gap-2 rounded-xl border border-line bg-card/70 py-1 pl-2.5 pr-1 transition-colors hover:border-lime/40" title="Slid Coins (no cash value) — claim daily rewards">
-      <Coins value={coins} className="text-sm" />
-      <span className="grid h-7 w-7 place-items-center rounded-lg bg-lime text-ink transition-transform group-hover:scale-105">
+    <div className="flex items-center gap-1 rounded-xl border border-line bg-card/70 p-1 transition-colors hover:border-lime/30">
+      <Link href="/wallet" onClick={() => sfx.nav()} className="rounded-lg px-2 py-1 transition-colors hover:bg-white/5" title="Slid Coins (no cash value) — view your wallet and history">
+        <motion.span key={coins ?? -1} initial={{ y: -4, opacity: 0.4 }} animate={{ y: 0, opacity: 1 }} className="block">
+          <Coins value={coins} className="text-sm" />
+        </motion.span>
+      </Link>
+      <Link href="/rewards" onClick={() => sfx.coin()} className="grid h-7 w-7 place-items-center rounded-lg bg-lime text-ink transition-transform hover:scale-105" title="Daily reward" aria-label="Daily reward">
         <Gift className="h-4 w-4" />
-      </span>
-    </Link>
+      </Link>
+    </div>
   );
 }
 
@@ -292,16 +298,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-40 border-b border-line/70 bg-ink/85 backdrop-blur-xl" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-        <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-4 px-4 md:px-6">
+        <div className="mx-auto flex h-16 max-w-[1680px] items-center gap-4 px-4 md:px-6">
           <Logo />
-          <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="Main">
+          <nav className="ml-2 hidden items-center gap-0.5 md:flex lg:ml-6" aria-label="Main">
             {NAV.map(({ href, label, icon: Icon }) => {
               const on = active(pathname, href);
               return (
-                <Link key={href} href={href} onClick={() => sfx.nav()} className={cn('relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors', on ? 'text-white' : 'text-muted hover:text-white')}>
-                  <Icon className={cn('h-4 w-4', on && 'text-lime')} />
-                  {label}
-                  {on && <motion.span layoutId="nav-underline" className="absolute inset-x-3 -bottom-[13px] h-[2px] rounded-full bg-lime" />}
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => sfx.nav()}
+                  className={cn(
+                    'relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                    on ? 'text-white' : 'text-muted hover:bg-white/[0.04] hover:text-white',
+                    href === '/leaderboard' && 'hidden lg:flex',
+                  )}
+                >
+                  {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-lg bg-white/[0.06] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
+                  <Icon className={cn('relative h-4 w-4', on && 'text-lime')} />
+                  <span className="relative">{label}</span>
+                  {on && <motion.span layoutId="nav-underline" className="absolute inset-x-3 -bottom-[13px] h-[2px] rounded-full bg-lime shadow-[0_0_10px_rgba(183,245,50,0.8)]" />}
                 </Link>
               );
             })}

@@ -112,7 +112,7 @@ export async function setNotificationSettings(uid: string, input: Record<string,
 // ---------------------------------------------------------------------------------------------
 // Leaderboards — never ranked by money (there is none); only gameplay statistics.
 // ---------------------------------------------------------------------------------------------
-export const LB_METRICS = { score: 'Collection score', items: 'Collectibles discovered', xp: 'Account level', market: 'Marketplace deals', trades: 'Trades completed', achievements: 'Achievements' } as const;
+export const LB_METRICS = { score: 'Collection score', items: 'Most collectibles', rarity: 'Rarest pulls', xp: 'Experience (level)', market: 'Marketplace deals', trades: 'Trades completed', achievements: 'Achievements' } as const;
 export type LbMetric = keyof typeof LB_METRICS;
 export const LB_PERIODS = ['daily', 'weekly', 'monthly', 'alltime'] as const;
 

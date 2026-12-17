@@ -2,13 +2,21 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Crown, Trophy } from 'lucide-react';
+import { ArrowLeftRight, Award, Crown, Gem, Layers, ShoppingBag, Sparkles, Star, Trophy } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { Avatar, EmptyState, ErrorBox, PageHeader, Select, Skeleton, Tabs, cn } from '@/components/ui';
+import { Avatar, EmptyState, ErrorBox, PageHeader, Skeleton, Tabs, cn } from '@/components/ui';
 import { api, errMsg } from '@/lib/client/api';
 import { levelForXp } from '@/lib/levels';
 
-const METRICS = { score: 'Collection score', items: 'Collectibles discovered', xp: 'Account level', market: 'Marketplace deals', trades: 'Trades completed', achievements: 'Achievements' } as const;
+const METRICS = {
+  score: { label: 'Collection value', icon: Gem, hint: 'Collection score gained from pulls. Rarer collectibles are worth more points. A gameplay stat, never cash.' },
+  rarity: { label: 'Rarest pulls', icon: Sparkles, hint: 'Points for rare pulls: Epic 1 · Legendary 4 · Mythic 15 · Ultra 50.' },
+  items: { label: 'Most collectibles', icon: Layers, hint: 'Collectibles pulled from packs.' },
+  xp: { label: 'Level', icon: Star, hint: 'Experience earned from opening, quests, achievements and trading.' },
+  market: { label: 'Marketplace', icon: ShoppingBag, hint: 'Completed marketplace purchases and sales.' },
+  trades: { label: 'Trades', icon: ArrowLeftRight, hint: 'Completed player-to-player trades.' },
+  achievements: { label: 'Achievements', icon: Award, hint: 'Achievements unlocked.' },
+} as const;
 type Metric = keyof typeof METRICS;
 type Period = 'daily' | 'weekly' | 'monthly' | 'alltime';
 interface Row {
@@ -41,22 +49,32 @@ export default function LeaderboardPage() {
   const top = data?.rows.slice(0, 3) ?? [];
 
   return (
-    <div className="mx-auto max-w-[1000px] px-4 py-8 md:px-6">
+    <div className="mx-auto max-w-[1100px] px-4 py-8 md:px-6">
       <PageHeader
         title="Leaderboards"
         sub="Rankings update in real time from server-recorded activity. Daily and weekly boards reset at 00:00 UTC (weeks start Monday)."
         icon={<Trophy className="h-5 w-5" />}
-        actions={
-          <Select value={metric} onChange={(e) => setMetric(e.target.value as Metric)} aria-label="Leaderboard">
-            {Object.entries(METRICS).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </Select>
-        }
       />
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0" role="radiogroup" aria-label="Leaderboard">
+        {(Object.keys(METRICS) as Metric[]).map((k) => {
+          const { label, icon: I } = METRICS[k];
+          const on = metric === k;
+          return (
+            <button
+              key={k}
+              role="radio"
+              aria-checked={on}
+              onClick={() => setMetric(k)}
+              className={cn('flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors', on ? 'border-lime/50 bg-lime/10 text-lime' : 'border-line/70 bg-card/40 text-muted hover:text-white')}
+            >
+              <I className="h-4 w-4" /> {label}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-xs text-muted">{METRICS[metric].hint}</p>
       <Tabs
+        className="mt-5"
         value={period}
         onChange={setPeriod}
         tabs={[

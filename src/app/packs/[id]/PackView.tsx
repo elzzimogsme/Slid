@@ -2,11 +2,11 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronLeft, FlaskConical, Gem, Info, LayoutGrid, List, Lock, Scale, ShieldCheck, Sparkles, Store, Zap } from 'lucide-react';
+import { ChevronLeft, Eye, FlaskConical, Gem, History, Info, LayoutGrid, List, Lock, Rabbit, Scale, ShieldCheck, Sparkles, Store, Zap } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/Toasts';
 import { ItemImage, OddsCard } from '@/components/items';
-import { Button, Coins, Modal, RarityBadge, cn } from '@/components/ui';
+import { Button, Coins, Modal, RarityBadge, cn, timeAgo } from '@/components/ui';
 import { OpeningOverlay, type OpenOutcome } from '@/components/packs/Opening';
 import { api, ApiError, errMsg, newRequestId } from '@/lib/client/api';
 import { sfx } from '@/lib/client/sound';
@@ -14,7 +14,34 @@ import { RARITY_META, rarityRank } from '@/lib/rarity';
 import { formatOdds, ODDS_TOTAL } from '@/lib/catalog';
 import type { Pack, PackItem } from '@/lib/types';
 
-const QTYS = [1, 2, 5, 10] as const;
+const QTYS = [1, 3, 5, 10] as const;
+/** Ask before spending at least this much in one go (players can turn the prompt off). */
+const CONFIRM_AT = 1000;
+const QUICK_KEY = 'slid:quickOpen';
+const CONFIRM_KEY = 'slid:skipSpendConfirm';
+
+function readFlag(key: string) {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeFlag(key: string, on: boolean) {
+  try {
+    if (on) localStorage.setItem(key, '1');
+    else localStorage.removeItem(key);
+  } catch {}
+}
+
+interface MyOpening {
+  id: string;
+  packId: string;
+  itemId: string;
+  rarity: string;
+  roll: number;
+  at: number;
+}
 
 export function PackView({ initial }: { initial: Pack }) {
   const { status, coins, setCoins } = useAuth();
@@ -27,7 +54,23 @@ export function PackView({ initial }: { initial: Pack }) {
   const [view, setView] = useState<'grid' | 'table'>('grid');
   const [inspect, setInspect] = useState<PackItem | null>(null);
   const pendingRequest = useRef<{ id: string; qty: number } | null>(null);
+  const [quick, setQuick] = useState(false);
+  const [confirm, setConfirm] = useState<number | null>(null);
+  const [skipConfirm, setSkipConfirm] = useState(false);
+  const [mine, setMine] = useState<MyOpening[] | null>(null);
   const ready = status === 'ready';
+  useEffect(() => {
+    setQuick(readFlag(QUICK_KEY));
+    setSkipConfirm(readFlag(CONFIRM_KEY));
+  }, []);
+  const loadMine = () =>
+    api<{ openings: MyOpening[] }>('/api/account/openings')
+      .then((d) => setMine(d.openings.filter((o) => o.packId === pack.id).slice(0, 12)))
+      .catch(() => setMine([]));
+  useEffect(() => {
+    if (ready) void loadMine();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, pack.id]);
   const total = pack.cost * qty;
   const afford = coins === null ? true : coins >= total;
 
@@ -58,6 +101,16 @@ export function PackView({ initial }: { initial: Pack }) {
     return [...m.entries()].sort((a, b) => rarityRank(b[0] as PackItem['rarity']) - rarityRank(a[0] as PackItem['rarity']));
   }, [pack.items]);
 
+  function requestOpen(n: number = qty) {
+    if (!ready || busy) return;
+    if (pack.cost * n >= CONFIRM_AT && !skipConfirm) {
+      sfx.click();
+      setConfirm(n);
+      return;
+    }
+    void open(n);
+  }
+
   async function open(n: number = qty) {
     if (!ready || busy) return;
     setBusy('open');
@@ -69,6 +122,8 @@ export function PackView({ initial }: { initial: Pack }) {
       setCoins(r.coins);
       sfx.coin();
       setOpening({ outcomes: r.openings, demo: false, qty: n, n: ++openSeq.current });
+      setPack((p) => ({ ...p, opens: (p.opens ?? 0) + n }));
+      void loadMine();
     } catch (e) {
       if (!(e instanceof ApiError) || e.code !== 'offline') pendingRequest.current = null;
       toast.error('Could not open pack', errMsg(e));
@@ -92,6 +147,8 @@ export function PackView({ initial }: { initial: Pack }) {
 
   const accent = pack.theme || '#b7f532';
   const oddsOk = ranges.total === ODDS_TOTAL;
+  const itemById = useMemo(() => new Map(pack.items.map((i) => [i.id, i])), [pack.items]);
+  const topPrize = items[0];
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-6 md:px-6">
@@ -158,10 +215,28 @@ export function PackView({ initial }: { initial: Pack }) {
                 <Button variant="ghost" onClick={() => demo()} loading={busy === 'demo'} disabled={!!busy} title="Try the opening with real odds — free, nothing is kept">
                   <FlaskConical className="h-4 w-4" /> Demo
                 </Button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={quick}
+                  onClick={() => {
+                    const v = !quick;
+                    setQuick(v);
+                    writeFlag(QUICK_KEY, v);
+                    sfx.toggle(v);
+                  }}
+                  className={cn('ml-auto flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors', quick ? 'border-lime/50 bg-lime/10 text-lime' : 'border-line bg-card/60 text-muted hover:text-white')}
+                  title="Skip the pack tear and roulette and go straight to the reveal"
+                >
+                  <Rabbit className="h-4 w-4" /> Quick open
+                  <span className={cn('relative h-4 w-7 rounded-full transition-colors', quick ? 'bg-lime' : 'bg-white/15')}>
+                    <span className={cn('absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all', quick ? 'left-3.5 bg-ink' : 'left-0.5')} />
+                  </span>
+                </button>
               </div>
               <div className="mt-3">
                 {ready ? (
-                  <Button variant="primary" size="lg" className="w-full text-base" onClick={() => open()} loading={busy === 'open'} disabled={!!busy || !afford}>
+                  <Button variant="primary" size="lg" className="w-full text-base" onClick={() => requestOpen()} loading={busy === 'open'} disabled={!!busy || !afford}>
                     <Zap className="h-5 w-5" /> Open {qty > 1 ? `${qty} packs` : 'pack'} for <Coins value={total} className="!text-ink" iconClass="!h-4 !w-4" />
                   </Button>
                 ) : status === 'loading' ? (
@@ -190,6 +265,39 @@ export function PackView({ initial }: { initial: Pack }) {
           </div>
         </div>
       </section>
+
+      {/* Your recent pulls from this pack */}
+      {ready && mine && mine.length > 0 && (
+        <section className="mt-6 rounded-2xl border border-line/70 bg-card/40 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <History className="h-4 w-4 text-sky" /> Your recent pulls
+            </h2>
+            <Link href="/wallet?tab=openings" className="text-xs text-muted hover:text-white">
+              Full history →
+            </Link>
+          </div>
+          <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-1">
+            {mine.map((o) => {
+              const it = itemById.get(o.itemId);
+              if (!it) return null;
+              const c = RARITY_META[it.rarity].color;
+              return (
+                <Link key={o.id} href={`/item/${it.id}`} className="group w-[104px] shrink-0 rounded-xl border bg-ink/60 p-2 transition-colors hover:bg-ink" style={{ borderColor: `${c}44` }} title={`${it.name} · roll ${o.roll.toLocaleString()}`}>
+                  <ItemImage src={it.image} alt={it.name} rarity={it.rarity} className="mx-auto h-16 w-16 transition-transform group-hover:scale-105" />
+                  <p className="mt-1 truncate text-[11px] font-medium">{it.name}</p>
+                  <p className="flex items-center justify-between text-[10px] text-muted">
+                    <span style={{ color: c }} className="font-semibold">
+                      {RARITY_META[it.rarity].label}
+                    </span>
+                    {timeAgo(o.at)}
+                  </p>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Odds */}
       <section className="mt-10">
@@ -288,6 +396,67 @@ export function PackView({ initial }: { initial: Pack }) {
         </div>
       </section>
 
+      <Modal open={confirm !== null} onClose={() => setConfirm(null)} title="Confirm opening">
+        {confirm !== null && (
+          <div>
+            <div className="flex items-center gap-4 rounded-xl bg-ink/60 p-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={pack.art} alt="" className="h-16 w-16 object-contain" />
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  {confirm} × {pack.name}
+                </p>
+                <p className="text-sm text-muted">
+                  Total <Coins value={pack.cost * confirm} className="inline-flex" />
+                </p>
+              </div>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
+              <div className="rounded-lg bg-ink/40 p-2.5">
+                <dt className="text-[11px] text-muted">Balance now</dt>
+                <dd className="font-semibold tabular-nums">{(coins ?? 0).toLocaleString()}</dd>
+              </div>
+              <div className="rounded-lg bg-ink/40 p-2.5">
+                <dt className="text-[11px] text-muted">Balance after</dt>
+                <dd className="font-semibold tabular-nums">{Math.max(0, (coins ?? 0) - pack.cost * confirm).toLocaleString()}</dd>
+              </div>
+            </dl>
+            {topPrize && (
+              <p className="mt-3 text-xs text-muted">
+                Top prize: <span className="font-semibold text-soft">{topPrize.name}</span> at {formatOdds(topPrize.units)} per pack. Every pack is an independent roll; results are not guaranteed.
+              </p>
+            )}
+            <label className="mt-4 flex cursor-pointer items-center gap-2 text-xs text-muted">
+              <input
+                type="checkbox"
+                className="accent-[#b7f532]"
+                checked={skipConfirm}
+                onChange={(e) => {
+                  setSkipConfirm(e.target.checked);
+                  writeFlag(CONFIRM_KEY, e.target.checked);
+                }}
+              />
+              Don’t ask me again on this device
+            </label>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Button variant="ghost" onClick={() => setConfirm(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const n = confirm;
+                  setConfirm(null);
+                  void open(n);
+                }}
+              >
+                <Zap className="h-4 w-4" /> Open for <Coins value={pack.cost * confirm} className="!text-ink" iconClass="!h-3.5 !w-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <Modal open={!!inspect} onClose={() => setInspect(null)} title={inspect?.name}>
         {inspect && (
           <div className="rarity-frame" data-rarity={inspect.rarity}>
@@ -316,11 +485,18 @@ export function PackView({ initial }: { initial: Pack }) {
                 <dd className="font-semibold tabular-nums">{inspect.score.toLocaleString()}</dd>
               </div>
             </dl>
-            <Link href={`/market/search?q=${encodeURIComponent(inspect.name)}`} className="mt-4 block">
-              <Button variant="secondary" className="w-full">
-                <Store className="h-4 w-4" /> Find on marketplace
-              </Button>
-            </Link>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Link href={`/item/${inspect.id}`} className="block">
+                <Button variant="secondary" className="w-full">
+                  <Eye className="h-4 w-4" /> View collectible
+                </Button>
+              </Link>
+              <Link href={`/market/search?q=${encodeURIComponent(inspect.name)}`} className="block">
+                <Button variant="ghost" className="w-full">
+                  <Store className="h-4 w-4" /> Marketplace
+                </Button>
+              </Link>
+            </div>
           </div>
         )}
       </Modal>
@@ -332,6 +508,7 @@ export function PackView({ initial }: { initial: Pack }) {
             pack={pack}
             outcomes={opening.outcomes}
             demo={opening.demo}
+            quick={quick}
             onClose={() => setOpening(null)}
             canAgain={opening.demo || (ready && (coins ?? 0) >= pack.cost * opening.qty)}
             againLabel={opening.demo ? 'Demo again' : `Open again · ${(pack.cost * opening.qty).toLocaleString()}`}
