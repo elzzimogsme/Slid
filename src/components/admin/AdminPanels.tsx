@@ -486,6 +486,71 @@ const blankPack = (): AdminPack => ({
   oddsHash: '',
   items: [],
 });
+interface SyncResult {
+  applied: boolean;
+  summary: string;
+  changes: { packId: string; name: string; action: 'create' | 'update' | 'unchanged' | 'review'; fields: string[]; version: number; newVersion: boolean; note?: string }[];
+}
+
+/** Compares live packs with the packs built into the code and applies the difference on request. */
+function CatalogSync({ onApplied }: { onApplied: () => void }) {
+  const toast = useToast();
+  const [r, setR] = useState<SyncResult | null>(null);
+  const [busy, setBusy] = useState<false | 'check' | 'apply'>(false);
+  async function run(apply: boolean) {
+    setBusy(apply ? 'apply' : 'check');
+    try {
+      const res = await api<SyncResult>('/api/admin/catalog-sync', { method: 'POST', body: { apply } });
+      setR(res);
+      if (apply) {
+        toast.success('Packs synced', 'The live packs now match the code.');
+        onApplied();
+      }
+    } catch (e) {
+      toast.error('Sync failed', errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const pending = r?.changes.some((c) => c.action === 'create' || c.action === 'update' || (c.action === 'review' && c.fields.length)) ?? false;
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-semibold">Sync with code</p>
+          <p className="text-sm text-muted">Adds packs that exist in the code but not in the database, and applies pack updates. Odds changes get a new version.</p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" onClick={() => run(false)} loading={busy === 'check'} disabled={!!busy}>
+            Check
+          </Button>
+          {r && !r.applied && pending && (
+            <Button variant="primary" size="sm" onClick={() => run(true)} loading={busy === 'apply'} disabled={!!busy}>
+              Apply changes
+            </Button>
+          )}
+        </div>
+      </div>
+      {r && (
+        <ul className="mt-3 space-y-1 text-sm">
+          {r.changes.map((c) => (
+            <li key={c.packId} className="flex flex-wrap items-baseline gap-2">
+              <span className={cn('rounded px-1.5 py-0.5 text-[11px] font-bold uppercase', c.action === 'create' ? 'bg-lime/15 text-lime' : c.action === 'update' ? 'bg-sky/15 text-sky' : c.action === 'review' ? 'bg-warn/15 text-warn' : 'bg-white/5 text-muted')}>
+                {c.action === 'create' ? (r.applied ? 'added' : 'add') : c.action === 'update' ? (r.applied ? 'updated' : 'update') : c.action === 'review' ? 'review' : 'ok'}
+              </span>
+              <span className="font-medium">{c.name}</span>
+              <span className="text-muted">
+                {c.action === 'unchanged' ? `up to date · v${c.version}` : c.note ?? `${c.fields.join(', ')}${c.newVersion ? ` · odds version v${c.version}` : ''}`}
+              </span>
+            </li>
+          ))}
+          {!r.applied && !pending && <li className="text-muted">Everything already matches.</li>}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 export function PacksPanel() {
   const toast = useToast();
   const { data, error, load } = useAdmin<{ packs: AdminPack[] }>('/api/admin/packs');
@@ -648,6 +713,7 @@ export function PacksPanel() {
     );
   return (
     <div className="space-y-3">
+      <CatalogSync onApplied={load} />
       <div className="flex justify-end">
         <Button variant="primary" onClick={() => setEdit(blankPack())}>
           <Plus className="h-4 w-4" /> New pack

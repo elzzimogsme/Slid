@@ -12,6 +12,7 @@ import { gasPlatform } from './gas-platform';
 import { dispatch, type RpcRequest } from './router';
 import { flushReports } from './shims/reporting';
 import { expireTrades } from '@/lib/server/trades';
+import { syncCatalogPacks } from '@/lib/server/migrations';
 
 declare const PropertiesService: any;
 declare const ContentService: any;
@@ -62,4 +63,23 @@ export function runExpireTrades() {
 export function installTriggers() {
   for (const t of ScriptApp.getProjectTriggers()) if (t.getHandlerFunction() === 'runExpireTrades') ScriptApp.deleteTrigger(t);
   ScriptApp.newTrigger('runExpireTrades').timeBased().everyDays(1).atHour(4).create();
+}
+
+/**
+ * Run from the Apps Script editor (pick it in the function menu, press Run). Shows which packs in the
+ * database differ from the packs in the code, without changing anything. The result is in the Execution log.
+ */
+export function previewPackSync() {
+  boot();
+  const r = unwrap(syncCatalogPacks({ apply: false }));
+  console.log(r.summary);
+  return r.summary;
+}
+
+/** Run from the Apps Script editor to add missing packs (e.g. Nintendo Switch 2) and apply pack updates. Safe to run again. */
+export function runPackSync() {
+  boot();
+  const r = unwrap(syncCatalogPacks({ apply: true }));
+  console.log(r.summary);
+  return r.summary;
 }

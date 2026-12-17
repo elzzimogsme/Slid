@@ -53,4 +53,21 @@ describe('Apps Script bundle in a bare runtime', () => {
       expect(post({ path: '/api/packs/ps5-pro/demo', body: { qty: 5 }, client: 'abc' }).data.openings).toHaveLength(5);
     })();
   });
+
+  it('editor functions previewPackSync / runPackSync add a pack missing from a live database', async () => {
+    const { adminDb } = await import('@/lib/server/admin');
+    const ref = adminDb().collection('packs').doc('nintendo-switch-2');
+    const original = (await ref.get()).data()!;
+    await ref.delete();
+    try {
+      const preview = vm.runInContext('previewPackSync()', ctx);
+      expect(preview).toContain('Will add Nintendo Switch 2');
+      expect((await ref.get()).exists).toBe(false);
+      expect(vm.runInContext('runPackSync()', ctx)).toContain('Added Nintendo Switch 2');
+      expect((await ref.get()).data()!.published).toBe(true);
+      expect(vm.runInContext('previewPackSync()', ctx)).toContain('Nothing to do');
+    } finally {
+      await ref.set(original);
+    }
+  });
 });

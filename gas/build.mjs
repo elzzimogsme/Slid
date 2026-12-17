@@ -47,6 +47,8 @@ const result = await build({
       'function doGet(e) { return SLID.doGet(e); }',
       'function runExpireTrades() { return SLID.runExpireTrades(); }',
       'function installTriggers() { return SLID.installTriggers(); }',
+      'function previewPackSync() { return SLID.previewPackSync(); }',
+      'function runPackSync() { return SLID.runPackSync(); }',
     ].join('\n'),
   },
 });

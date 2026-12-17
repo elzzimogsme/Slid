@@ -147,6 +147,10 @@ Then in the Apps Script editor:
 3. **Deploy → New deployment → Web app**, *Execute as: Me*, *Who has access: Anyone*. Copy the `/exec` URL.
    (Anyone must be able to *call* it; every request is authenticated by the Firebase ID token it carries.)
 4. After changing code, **Deploy → Manage deployments → Edit → New version**; the `/exec` URL stays the same.
+5. **New or changed packs:** the database is only filled automatically while it is empty, so packs added to
+   `src/lib/catalog.ts` later need a sync. Run **`previewPackSync`** to see what differs (it writes nothing), then
+   **`runPackSync`** to apply it. Missing packs are added; odds or price changes become a new pack version; collectibles are
+   never removed. Running it again is harmless. Admins can do the same from *Admin → Packs & odds → Sync with code*.
 
 ### 3. Site
 
