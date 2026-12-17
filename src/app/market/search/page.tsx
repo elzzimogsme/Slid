@@ -1,4 +1,5 @@
 'use client';
+import { routeSearch } from '@/lib/client/route';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Bookmark, BookmarkCheck, Filter, Search, Store, Trash2, X } from 'lucide-react';
@@ -51,7 +52,7 @@ export default function MarketSearch() {
   const [showFilters, setShowFilters] = useState(false);
   const dq = useDebounced(q, 300);
 
-  useEffect(() => setQ(fromParams(new URLSearchParams(window.location.search))), []);
+  useEffect(() => setQ(fromParams(new URLSearchParams(routeSearch()))), []);
   useEffect(() => {
     if (!dq || status === 'loading') return;
     const p = toParams(dq);

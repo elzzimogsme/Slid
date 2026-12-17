@@ -347,15 +347,21 @@ export class DocSnap {
   }
 }
 
+export class QDocSnap extends DocSnap {
+  data(): DocumentData {
+    return super.data()!;
+  }
+}
+
 export class QuerySnap {
-  constructor(readonly docs: DocSnap[]) {}
+  constructor(readonly docs: QDocSnap[]) {}
   get size() {
     return this.docs.length;
   }
   get empty() {
     return this.docs.length === 0;
   }
-  forEach(f: (d: DocSnap) => void) {
+  forEach(f: (d: QDocSnap) => void) {
     this.docs.forEach(f);
   }
 }
@@ -463,7 +469,7 @@ export class Query {
   /** @internal */
   async run(transaction?: string): Promise<QuerySnap> {
     const res = (await conn.call(`${this.parentUrl()}:runQuery`, { structuredQuery: this.structured(), ...(transaction ? { transaction } : {}) })) as any[];
-    return new QuerySnap(res.filter((r) => r.document).map((r) => new DocSnap(new DocRef(this.db, r.document.name.slice(conn.root.length + 1)), r.document)));
+    return new QuerySnap(res.filter((r) => r.document).map((r) => new QDocSnap(new DocRef(this.db, r.document.name.slice(conn.root.length + 1)), r.document)));
   }
   get() {
     return this.run();
@@ -613,4 +619,18 @@ export class Firestore {
 let instance: Firestore | undefined;
 export function getFirestore(_app?: unknown): Firestore {
   return (instance ??= new Firestore());
+}
+
+// Type names the server modules use (they were the Admin SDK's ambient `FirebaseFirestore` namespace).
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace FirebaseFirestore {
+    type DocumentData = import('./firestore').DocumentData;
+    type DocumentSnapshot = import('./firestore').DocSnap;
+    type QueryDocumentSnapshot = import('./firestore').QDocSnap;
+    type DocumentReference = import('./firestore').DocRef;
+    type Transaction = import('./firestore').Transaction;
+    type Query = import('./firestore').Query;
+    type Timestamp = import('./firestore').Timestamp;
+  }
 }

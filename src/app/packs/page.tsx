@@ -1,11 +1,10 @@
-import type { Metadata } from 'next';
-import { packsForPage } from '@/lib/server/pages';
+'use client';
+import { Skeleton } from '@/components/ui';
+import { usePacks } from '@/lib/client/usePacks';
 import { PacksCatalog } from './PacksCatalog';
 
-export const metadata: Metadata = { title: 'Packs', description: 'Browse slid packs. Every pack publishes exact odds for every collectible.' };
-export const dynamic = 'force-dynamic';
-
-export default async function PacksPage() {
-  const packs = await packsForPage();
+export default function PacksPage() {
+  const { packs } = usePacks();
+  if (!packs) return <div className="mx-auto max-w-[1400px] px-4 py-8 md:px-6"><Skeleton className="h-72 w-full" /></div>;
   return <PacksCatalog initial={packs} />;
 }

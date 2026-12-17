@@ -1,12 +1,6 @@
-import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Box, Scale, ShieldCheck, Users } from 'lucide-react';
 
-export const metadata: Metadata = {
-  title: 'About',
-  description: 'slid is a free digital collectibles game: open packs with transparent odds, build your collection and play with friends.',
-  alternates: { canonical: '/about' },
-};
 
 const POINTS = [
   { icon: Box, h: 'Open packs', b: 'Every pack shows every collectible and its exact odds before you open it.' },

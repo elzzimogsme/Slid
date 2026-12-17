@@ -13,10 +13,6 @@ execFileSync('node', [join(here, 'scripts-gen-routes.mjs')], { stdio: 'inherit' 
 const redirect = {
   name: 'slid-gas-redirects',
   setup(b) {
-    // Server modules import './admin' and './reporting' relatively; swap them for the Apps Script versions.
-    b.onResolve({ filter: /^\.\/admin$/ }, () => ({ path: src('admin.ts') }));
-    b.onResolve({ filter: /^\.\/reporting$/ }, () => ({ path: src('shims/reporting.ts') }));
-    b.onResolve({ filter: /^@\/lib\/server\/admin$/ }, () => ({ path: src('admin.ts') }));
     b.onResolve({ filter: /^firebase-admin\/firestore$/ }, () => ({ path: src('firestore.ts') }));
     b.onResolve({ filter: /^firebase-admin\/auth$/ }, () => ({ path: src('auth.ts') }));
     b.onResolve({ filter: /^(node:crypto)$/ }, () => ({ path: src('shims/crypto.ts') }));

@@ -1,4 +1,6 @@
 'use client';
+import { rebase } from '@/lib/client/assets';
+import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, limitToLast, onSnapshot, orderBy, query, where, limit } from 'firebase/firestore';
@@ -88,7 +90,7 @@ function Messages() {
   const openedFromLink = useRef(false);
   useEffect(() => {
     if (openedFromLink.current || !convs) return;
-    const c = new URLSearchParams(window.location.search).get('c');
+    const c = new URLSearchParams(routeSearch()).get('c');
     const found = c ? convs.find((x) => x.id === c && x.other) : null;
     if (found) {
       openedFromLink.current = true;
@@ -98,7 +100,7 @@ function Messages() {
 
   // ?to=username opens (or starts) a conversation with a friend.
   useEffect(() => {
-    const to = new URLSearchParams(window.location.search).get('to');
+    const to = new URLSearchParams(routeSearch()).get('to');
     if (!to) return;
     api<{ profile: MiniProfile; relationship: string }>(`/api/users/${encodeURIComponent(to)}`)
       .then((r) => setActive({ id: pairKey(uid, r.profile.uid), other: r.profile }))
@@ -175,7 +177,7 @@ function Thread({ convId, other, uid, onBack, muted }: { convId: string; other: 
     const a = onSnapshot(
       query(collection(db, 'conversations', convId, 'messages'), orderBy('at', 'asc'), limitToLast(150)),
       (s) => {
-        const list = s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Msg, 'id' | 'at'>), at: d.data().at?.toMillis?.() ?? Date.now() }));
+        const list = s.docs.map((d) => rebase({ id: d.id, ...(d.data() as Omit<Msg, 'id' | 'at'>), at: d.data().at?.toMillis?.() ?? Date.now() }));
         setMsgs((prev) => {
           if (prev && list.length > prev.length && list[list.length - 1].from !== uid) sfx.message();
           return list;

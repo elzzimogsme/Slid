@@ -1,34 +1,23 @@
-import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
-import { LegalPage, LEGAL_SLUGS } from '@/components/LegalPage';
+'use client';
+import { notFound, useParams } from 'next/navigation';
+import { LegalPage } from '@/components/LegalPage';
 import { LEGAL } from '@/content/legal';
 import { formatOdds, ODDS_TOTAL } from '@/lib/catalog';
 import { RARITY_META } from '@/lib/rarity';
-import { packsForPage } from '@/lib/server/pages';
+import { usePacks } from '@/lib/client/usePacks';
+import { Skeleton } from '@/components/ui';
 
-export const revalidate = 300;
-
-export function generateStaticParams() {
-  return LEGAL_SLUGS.map((slug) => ({ slug }));
-}
-
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const { slug } = await params;
-  const doc = LEGAL[slug];
-  if (!doc) return {};
-  return { title: doc.title, description: doc.summary, alternates: { canonical: `/legal/${slug}` } };
-}
-
-export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default function Page() {
+  const { slug } = useParams<{ slug: string }>();
   const doc = LEGAL[slug];
   if (!doc) notFound();
   return <LegalPage slug={slug} doc={doc} extra={slug === 'fairness' ? <OddsTables /> : undefined} />;
 }
 
 /** Live odds tables, rendered from the same catalog the server rolls against. */
-async function OddsTables() {
-  const packs = await packsForPage();
+function OddsTables() {
+  const { packs } = usePacks();
+  if (!packs) return <Skeleton className="h-40 w-full" />;
   return (
     <section id="tables" className="scroll-mt-24">
       <h2 className="mb-3 text-xl font-bold">Current odds tables</h2>

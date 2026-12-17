@@ -1,4 +1,5 @@
 'use client';
+import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Bookmark, Heart, Plus, Receipt, Star, Store, Trash2 } from 'lucide-react';
@@ -70,7 +71,7 @@ function MyMarket() {
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('tab');
+    const t = new URLSearchParams(routeSearch()).get('tab');
     if (t === 'history' || t === 'favorites' || t === 'wishlist') setTab(t);
   }, []);
 

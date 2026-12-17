@@ -1,4 +1,5 @@
 'use client';
+import { navigate, routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Activity, MessageSquare, Trophy, UserPlus, Users } from 'lucide-react';
@@ -29,7 +30,7 @@ export default function CommunityPage() {
   const [actTab, setActTab] = useState<'friends' | 'everyone'>('everyone');
   const [focus, setFocus] = useState<string | null>(null);
   useEffect(() => {
-    const p = new URLSearchParams(window.location.search).get('post');
+    const p = new URLSearchParams(routeSearch()).get('post');
     if (p && /^[A-Za-z0-9_-]{1,64}$/.test(p)) setFocus(p);
   }, []);
   useEffect(() => {
@@ -69,7 +70,7 @@ export default function CommunityPage() {
               id={focus}
               onClose={() => {
                 setFocus(null);
-                window.history.replaceState(null, '', '/community');
+                navigate('/community', { replace: true });
               }}
             />
           )}

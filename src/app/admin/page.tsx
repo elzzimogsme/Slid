@@ -1,4 +1,5 @@
 'use client';
+import { navigate, routeSearch } from '@/lib/client/route';
 import { useEffect, useState } from 'react';
 import { BarChart3, Boxes, Coins as CoinsIcon, Flag, LayoutDashboard, ListChecks, ScrollText, Store, Users } from 'lucide-react';
 import { RequireAuth } from '@/components/RequireAuth';
@@ -28,12 +29,12 @@ export default function AdminPage() {
 function Admin() {
   const [s, setS] = useState<Section>('overview');
   useEffect(() => {
-    const h = window.location.hash.slice(1);
+    const h = new URLSearchParams(routeSearch()).get('tab') ?? '';
     if (SECTIONS.some((x) => x.id === h)) setS(h as Section);
   }, []);
   const go = (id: Section) => {
     setS(id);
-    window.history.replaceState(null, '', `#${id}`);
+    navigate(`/admin?tab=${id}`, { replace: true });
   };
   return (
     <div className="mx-auto max-w-[1500px] space-y-5 px-4 py-6 md:px-6">

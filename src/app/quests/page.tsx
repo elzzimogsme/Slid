@@ -1,4 +1,5 @@
 'use client';
+import { routeSearch } from '@/lib/client/route';
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import * as Icons from 'lucide-react';
@@ -63,7 +64,7 @@ function Quests() {
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('tab');
+    const t = new URLSearchParams(routeSearch()).get('tab');
     if (t === 'weekly' || t === 'achievements') setTab(t);
   }, []);
 

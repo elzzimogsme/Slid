@@ -1,4 +1,5 @@
 'use client';
+import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -58,7 +59,7 @@ function Inventory() {
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('tab');
+    const t = new URLSearchParams(routeSearch()).get('tab');
     if (t === 'collections' || t === 'favorites') setTab(t);
   }, []);
 

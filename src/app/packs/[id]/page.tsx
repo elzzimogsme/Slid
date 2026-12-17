@@ -1,22 +1,13 @@
-import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
-import { packForPage } from '@/lib/server/pages';
+'use client';
+import { notFound, useParams } from 'next/navigation';
+import { Skeleton } from '@/components/ui';
+import { usePack } from '@/lib/client/usePacks';
 import { PackView } from './PackView';
 
-export const dynamic = 'force-dynamic';
-
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  const pack = await packForPage((await params).id);
-  if (!pack) return { title: 'Pack not found' };
-  return {
-    title: pack.name,
-    description: `${pack.description} ${pack.items.length} collectibles with published odds.`,
-    openGraph: { title: `${pack.name} · slid`, description: pack.description, images: [{ url: pack.art }] },
-  };
-}
-
-export default async function PackPage({ params }: { params: Promise<{ id: string }> }) {
-  const pack = await packForPage((await params).id);
+export default function PackPage() {
+  const { id } = useParams<{ id: string }>();
+  const { pack, loading } = usePack(id);
+  if (loading) return <div className="mx-auto max-w-[1400px] px-4 py-8 md:px-6"><Skeleton className="h-96 w-full" /></div>;
   if (!pack) notFound();
-  return <PackView initial={pack} />;
+  return <PackView key={pack.id} initial={pack} />;
 }

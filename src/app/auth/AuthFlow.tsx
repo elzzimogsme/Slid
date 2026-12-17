@@ -1,4 +1,6 @@
 'use client';
+import { asset } from '@/lib/client/assets';
+import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,7 +23,7 @@ const RESEND_SECONDS = 30;
 
 function nextUrl() {
   if (typeof window === 'undefined') return '/';
-  const n = new URLSearchParams(window.location.search).get('next');
+  const n = new URLSearchParams(routeSearch()).get('next');
   return n && n.startsWith('/') && !n.startsWith('//') && !n.startsWith('/auth') ? n : '/packs';
 }
 
@@ -425,7 +427,7 @@ export function AuthFlow() {
                     <ArrowLeft className="h-4 w-4" /> Change number
                   </button>
                 ) : (
-                  <Link href="/support#lost-phone" className="text-muted hover:text-white">
+                  <Link href="/support?to=lost-phone" className="text-muted hover:text-white">
                     Lost access to this phone?
                   </Link>
                 )}
@@ -641,9 +643,9 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="relative flex h-full flex-col items-center justify-center p-12">
           <div className="relative flex items-end">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/packs/lambo.svg" alt="" className="relative z-0 w-48 -rotate-12 translate-x-10 opacity-80 animate-float [animation-delay:-2s]" />
+            <img src={asset('/packs/lambo.svg')} alt="" className="relative z-0 w-48 -rotate-12 translate-x-10 opacity-80 animate-float [animation-delay:-2s]" />
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/packs/ps5-pro.webp" alt="" className="relative z-10 w-60 animate-float drop-shadow-[0_30px_60px_rgba(47,123,255,0.45)]" />
+            <img src={asset('/packs/ps5-pro.webp')} alt="" className="relative z-10 w-60 animate-float drop-shadow-[0_30px_60px_rgba(47,123,255,0.45)]" />
           </div>
           <h2 className="mt-12 text-center text-4xl font-black tracking-tight">
             Open. Collect. <span className="text-lime">Flex.</span>

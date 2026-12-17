@@ -1,4 +1,5 @@
 'use client';
+import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -43,7 +44,7 @@ function NewTrade() {
   const reqId = useRef<string | null>(null);
 
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
+    const sp = new URLSearchParams(routeSearch());
     const g = sp.get('give');
     if (g) setGive([g]);
     api<{ friends: MiniProfile[] }>('/api/friends')

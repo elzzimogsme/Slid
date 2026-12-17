@@ -68,13 +68,13 @@ async function verifySignature(header: string, payload: string, sig: Uint8Array,
   const key = await publicKey(kid);
   const n = toBig(b64decode(key.n));
   const e = toBig(b64decode(key.e));
-  const k = Math.ceil(n.toString(16).length / 2);
+  const k = b64decode(key.n).length;
   const s = toBig(sig);
   if (s >= n) throw new AuthError('auth/argument-error', 'Bad signature.');
   const em = modPow(s, e, n).toString(16).padStart(k * 2, '0');
   const hash = toHex(platform().sha256(`${header}.${payload}`));
   const tail = '00' + SHA256_PREFIX + hash;
-  const expected = '0001' + 'ff'.repeat(k - 2 - tail.length / 2 - 1) + tail;
+  const expected = '0001' + 'ff'.repeat(k - 2 - tail.length / 2) + tail;
   if (em.length !== expected.length) throw new AuthError('auth/argument-error', 'Bad signature.');
   let diff = 0;
   for (let i = 0; i < em.length; i++) diff |= em.charCodeAt(i) ^ expected.charCodeAt(i);

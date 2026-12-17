@@ -1,14 +1,8 @@
-import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Flag, KeyRound, LifeBuoy, PhoneOff, ShieldAlert } from 'lucide-react';
 
-export const metadata: Metadata = {
-  title: 'Support',
-  description: 'Get help with your slid account, sign-in, trades, the marketplace and reporting problems.',
-  alternates: { canonical: '/support' },
-};
 
-const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL;
+const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL;
 
 const TOPICS = [
   {

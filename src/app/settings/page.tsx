@@ -1,4 +1,5 @@
 'use client';
+import { routeSearch } from '@/lib/client/route';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { multiFactor, PhoneMultiFactorGenerator, type PhoneMultiFactorInfo } from 'firebase/auth';
@@ -26,7 +27,7 @@ export default function SettingsPage() {
 function Settings() {
   const [tab, setTab] = useState<Tab>('profile');
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('tab') as Tab | null;
+    const t = new URLSearchParams(routeSearch()).get('tab') as Tab | null;
     if (t) setTab(t);
   }, []);
   return (

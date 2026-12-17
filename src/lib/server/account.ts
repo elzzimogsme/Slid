@@ -276,7 +276,7 @@ export async function recordSignIn(uid: string, ua: string, ip: string) {
   await db().collection('securityEvents').add({ uid, type: 'sign_in', ua: ua.slice(0, 200), ipPrefix: ipPrefixOf(ip), at: Timestamp.now() });
 }
 
-export function requestMeta(req: Request) {
+export function requestMeta(req: { headers: { get(name: string): string | null } }) {
   return { ua: req.headers.get('user-agent') ?? '', ip: req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '' };
 }
 

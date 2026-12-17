@@ -394,7 +394,7 @@ export const LEGAL: Record<string, LegalDoc> = {
           <ol>
             <li>Secure your Google account first (change its password, review its security page).</li>
             <li>In slid, use “Report compromised account”. It signs out every session and flags your account for staff review.</li>
-            <li>If you’ve lost access to your phone number, see <A href="/support#lost-phone">Support → Lost phone</A>.</li>
+            <li>If you’ve lost access to your phone number, see <A href="/support?to=lost-phone">Support → Lost phone</A>.</li>
           </ol>
         ),
       },

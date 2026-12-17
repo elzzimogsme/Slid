@@ -1,4 +1,5 @@
 'use client';
+import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -41,7 +42,7 @@ function Sell() {
     api<{ items: InvItem[] }>('/api/inventory')
       .then((r) => {
         setItems(r.items);
-        const inv = new URLSearchParams(window.location.search).get('inv');
+        const inv = new URLSearchParams(routeSearch()).get('inv');
         const found = inv ? r.items.find((i) => i.id === inv) : null;
         if (found && !found.lock) setItem(found);
       })

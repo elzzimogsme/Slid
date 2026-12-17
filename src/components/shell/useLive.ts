@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { clientDb, missingConfig } from '@/lib/client/firebase';
 import { api } from '@/lib/client/api';
+import { rebase } from '@/lib/client/assets';
 import type { GlobalOpen } from '@/lib/types';
 
 /** Real-time global opens feed (public). Falls back to polling the API if the realtime channel fails. */
@@ -22,7 +23,7 @@ export function useLiveOpens(max = 24) {
       try {
         unsub = onSnapshot(
           query(collection(clientDb(), 'globalOpens'), orderBy('at', 'desc'), limit(max)),
-          (s) => setOpens(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GlobalOpen, 'id' | 'at'>), at: d.data().at?.toMillis?.() ?? Date.now() }))),
+          (s) => setOpens(s.docs.map((d) => rebase({ id: d.id, ...(d.data() as Omit<GlobalOpen, 'id' | 'at'>), at: d.data().at?.toMillis?.() ?? Date.now() }))),
           () => {
             unsub?.();
             unsub = undefined;

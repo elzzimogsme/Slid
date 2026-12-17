@@ -1,13 +1,7 @@
-import type { Metadata } from 'next';
 import Link from 'next/link';
 import { START_COINS } from '@/lib/catalog';
 import { MARKET_FEE_PCT } from '@/lib/limits';
 
-export const metadata: Metadata = {
-  title: 'FAQ',
-  description: 'Frequently asked questions about slid packs, Slid Coins, odds, trading and accounts.',
-  alternates: { canonical: '/faq' },
-};
 
 const QA: [string, React.ReactNode][] = [
   ['Is slid free?', <>Yes. You start with {START_COINS.toLocaleString()} Slid Coins and earn more from daily rewards, quests and achievements. There is nothing to buy.</>],

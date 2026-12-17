@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { googleSignIn, mfaSignIn, newVerifiedUser } from '../helpers/authEmulator';
 
-type Handler = (req: NextRequest, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
+type Handler = (req: NextRequest, ctx: { params: Promise<Record<string, string>> }) => Promise<{ status: number; json(): Promise<any> }>;
 
 export async function call(handler: Handler, opts: { method?: string; token?: string; body?: unknown; params?: Record<string, string>; url?: string } = {}) {
   const headers: Record<string, string> = { 'content-type': 'application/json', 'user-agent': 'vitest', 'x-forwarded-for': '203.0.113.7' };

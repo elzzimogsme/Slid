@@ -17,28 +17,35 @@
     "isolatedModules": true,
     "jsx": "react-jsx",
     "incremental": true,
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "next/server": [
+        "./gas/src/shims/next-server.ts"
+      ],
+      "firebase-admin/firestore": [
+        "./gas/src/firestore.ts"
+      ],
+      "firebase-admin/auth": [
+        "./gas/src/auth.ts"
       ]
     }
   },
   "include": [
-    "next-env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
-    ".next/types/**/*.ts",
+    "gas/src/**/*.ts",
+    "gas/test/**/*.ts",
     "tests/**/*.ts",
-    ".next/dev/types/**/*.ts"
+    "web/**/*.ts",
+    "web/**/*.tsx",
+    "vitest.config.ts"
   ],
   "exclude": [
     "node_modules",
     "apps-script",
-    "scripts"
+    "scripts",
+    "gas/dist"
   ]
 }

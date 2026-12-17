@@ -1,4 +1,5 @@
 'use client';
+import { routeSearch } from '@/lib/client/route';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, Check, MessageCircle, Search, UserMinus, UserPlus, Users, X } from 'lucide-react';
@@ -41,7 +42,7 @@ function Friends() {
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('tab');
+    const t = new URLSearchParams(routeSearch()).get('tab');
     if (t === 'requests' || t === 'find' || t === 'blocked') setTab(t);
   }, []);
   useEffect(() => {
