@@ -264,9 +264,20 @@ export async function updateProfile(uid: string, input: Record<string, unknown>)
   });
 }
 
+/** Login activity keeps only a coarse network prefix, never the full IP address. */
+function ipPrefixOf(ip: string): string | null {
+  if (!ip) return null;
+  if (ip.includes(':')) return ip.split(':').slice(0, 3).join(':') + '::';
+  const parts = ip.split('.');
+  return parts.length === 4 ? `${parts[0]}.${parts[1]}.x.x` : null;
+}
+
 export async function recordSignIn(uid: string, ua: string, ip: string) {
-  const ipPrefix = ip.includes(':') ? ip.split(':').slice(0, 3).join(':') + '::' : ip.split('.').slice(0, 2).join('.') + '.x.x';
-  await db().collection('securityEvents').add({ uid, type: 'sign_in', ua: ua.slice(0, 200), ipPrefix, at: Timestamp.now() });
+  await db().collection('securityEvents').add({ uid, type: 'sign_in', ua: ua.slice(0, 200), ipPrefix: ipPrefixOf(ip), at: Timestamp.now() });
+}
+
+export function requestMeta(req: Request) {
+  return { ua: req.headers.get('user-agent') ?? '', ip: req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '' };
 }
 
 export async function listSecurityEvents(uid: string) {

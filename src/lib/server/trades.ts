@@ -264,23 +264,39 @@ export async function closeTrade(uid: string, tradeId: string, action: 'decline'
   });
 }
 
-/** Expires stale pending trades and releases their locks. Runs lazily and from the cron route. */
+async function expireOne(ref: FirebaseFirestore.DocumentReference): Promise<boolean> {
+  return db().runTransaction(async (tx) => {
+    const t = await tx.get(ref);
+    if (!t.exists || t.data()!.status !== 'pending' || t.data()!.expiresAt.toMillis() >= Date.now()) return false;
+    const ids = [...t.data()!.offer.items, ...t.data()!.request.items].map((i: { inventoryId: string }) => i.inventoryId);
+    const docs = ids.length ? await tx.getAll(...ids.map((id: string) => db().collection('inventory').doc(id))) : [];
+    releaseLocks(tx, docs, ref.id);
+    tx.update(ref, { status: 'expired', updatedAt: Timestamp.now() });
+    event(tx, ref.id, 'expired', 'system');
+    return true;
+  });
+}
+
+/** Expires stale pending trades and releases their locks. Runs from the cron route. */
 export async function expireTrades(limit = 100) {
   const s = await db().collection('tradeRequests').where('status', '==', 'pending').where('expiresAt', '<', Timestamp.now()).limit(limit).get();
   let n = 0;
-  for (const d of s.docs) {
-    await db().runTransaction(async (tx) => {
-      const t = await tx.get(d.ref);
-      if (t.data()!.status !== 'pending') return;
-      const ids = [...t.data()!.offer.items, ...t.data()!.request.items].map((i: { inventoryId: string }) => i.inventoryId);
-      const docs = ids.length ? await tx.getAll(...ids.map((id: string) => db().collection('inventory').doc(id))) : [];
-      releaseLocks(tx, docs, d.id);
-      tx.update(d.ref, { status: 'expired', updatedAt: Timestamp.now() });
-      event(tx, d.id, 'expired', 'system');
-      n++;
-    });
-  }
+  for (const d of s.docs) if (await expireOne(d.ref)) n++;
   return { expired: n };
+}
+
+/**
+ * On-demand expiry for specific trades (e.g. the ones locking a player's items), so items are
+ * released as soon as the owner looks at them instead of waiting for the next cron run.
+ */
+export async function expireIfDue(tradeIds: string[]) {
+  const ids = [...new Set(tradeIds)].slice(0, 50);
+  if (!ids.length) return 0;
+  const snaps = await db().getAll(...ids.map((id) => db().collection('tradeRequests').doc(id)));
+  const due = snaps.filter((d) => d.exists && d.data()!.status === 'pending' && d.data()!.expiresAt.toMillis() < Date.now());
+  let n = 0;
+  for (const d of due) if (await expireOne(d.ref)) n++;
+  return n;
 }
 
 export async function disputeTrade(uid: string, tradeId: string, reason: string) {
@@ -320,7 +336,10 @@ function serializeTrade(d: FirebaseFirestore.DocumentSnapshot, uid: string) {
 export type TradeView = ReturnType<typeof serializeTrade>;
 
 export async function listTrades(uid: string) {
-  const s = await db().collection('tradeRequests').where('participants', 'array-contains', uid).orderBy('updatedAt', 'desc').limit(100).get();
+  const q = () => db().collection('tradeRequests').where('participants', 'array-contains', uid).orderBy('updatedAt', 'desc').limit(100).get();
+  let s = await q();
+  const stale = s.docs.filter((d) => d.data().status === 'pending' && d.data().expiresAt.toMillis() < Date.now()).map((d) => d.id);
+  if (stale.length && (await expireIfDue(stale))) s = await q();
   const all = s.docs.map((d) => serializeTrade(d, uid));
   return {
     incoming: all.filter((t) => t.status === 'pending' && t.direction === 'incoming'),

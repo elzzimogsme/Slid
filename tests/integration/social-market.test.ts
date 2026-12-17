@@ -226,4 +226,21 @@ describe('player-to-player trading', () => {
     const inv = await adminDb().collection('inventory').doc(free.id).get();
     expect(inv.data()!.lock).toBeNull();
   });
+
+  it('an expired trade releases its items as soon as the owner views inventory or trades', async () => {
+    process.env.SLID_ENABLE_P2P_TRANSFERS = 'true';
+    const ai = await itemsOf(a);
+    const free = ai.find((x) => !x.lock)!;
+    const t = await call(trades.POST, { token: a.idToken, body: { to: b.username, give: { items: [free.id], coins: 0 }, get: { items: [], coins: 5 }, requestId: rid() } });
+    expect(t.ok).toBe(true);
+    // Simulate 72h passing without the cron job running.
+    await adminDb().collection('tradeRequests').doc(t.data.id).update({ expiresAt: new Date(Date.now() - 1000) });
+    const inv = await call(inventory.GET, { token: a.idToken });
+    expect(inv.data.items.find((x: { id: string }) => x.id === free.id).lock).toBeNull();
+    const doc = await adminDb().collection('tradeRequests').doc(t.data.id).get();
+    expect(doc.data()!.status).toBe('expired');
+    // Accepting an expired trade is refused.
+    const late = await call(trade.POST, { token: b.idToken, params: { id: t.data.id }, body: { action: 'accept', revision: 1 } });
+    expect(late.error).toBe('trade_closed');
+  });
 });

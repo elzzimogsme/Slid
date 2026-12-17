@@ -133,7 +133,11 @@ describe('packs, coins and inventory', () => {
     const u = await adminDb().collection('users').doc(a.uid).get();
     const entries = await adminDb().collection('coinLedger').where('uid', '==', a.uid).get();
     expect(u.data()!.coins).toBeGreaterThanOrEqual(0);
-    expect(u.data()!.coins).toBeLessThan(100);
+    // Exact accounting: every success was charged once, every failure not at all, and the balance
+    // equals the ledger. (A late achievement reward can leave ≥100 coins after others were refused.)
+    const debits = entries.docs.filter((d) => d.data().delta < 0);
+    expect(debits).toHaveLength(okCount);
+    expect(debits.every((d) => d.data().delta === -100)).toBe(true);
     expect(u.data()!.coins).toBe(entries.docs.reduce((acc, d) => acc + d.data().delta, 0));
     const inv = await call(inventory.GET, { token: a.idToken });
     expect(inv.data.items).toHaveLength(okCount);

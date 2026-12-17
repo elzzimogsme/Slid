@@ -11,8 +11,8 @@
     "test": "vitest run tests/unit",
     "test:integration": "firebase emulators:exec --only auth,firestore,storage --project demo-slid \"vitest run tests/integration\"",
     "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-slid",
-    "seed": "node --experimental-strip-types scripts/seed.ts",
-    "set-admin": "node --experimental-strip-types scripts/set-admin.ts"
+    "set-admin": "node scripts/set-admin.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "clsx": "^2.1.1",

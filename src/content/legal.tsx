@@ -383,7 +383,7 @@ export const LEGAL: Record<string, LegalDoc> = {
         h: 'Review your activity',
         body: (
           <p>
-            <A href="/settings?tab=security">Settings → Security</A> shows recent sign-ins and lets you sign out of every other session, change your phone number after re-verifying, and report a compromised account.
+            <A href="/settings?tab=security">Settings → Security</A> shows recent sign-ins and lets you sign out everywhere, change your phone number after re-verifying, and report a compromised account.
           </p>
         ),
       },
@@ -393,7 +393,7 @@ export const LEGAL: Record<string, LegalDoc> = {
         body: (
           <ol>
             <li>Secure your Google account first (change its password, review its security page).</li>
-            <li>In slid, sign out of all other sessions and use “Report compromised account”. This also flags your account for staff review.</li>
+            <li>In slid, use “Report compromised account”. It signs out every session and flags your account for staff review.</li>
             <li>If you’ve lost access to your phone number, see <A href="/support#lost-phone">Support → Lost phone</A>.</li>
           </ol>
         ),

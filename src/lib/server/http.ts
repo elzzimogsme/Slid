@@ -124,7 +124,7 @@ async function authenticate(req: NextRequest, mode: AuthMode, allowNoProfile: bo
   const snap = await adminDb().collection('users').doc(token.uid).get();
   const user = snap.exists ? (snap.data() as UserDoc) : null;
   if (!user && !allowNoProfile) throw fail(403, 'profile_required', 'Finish creating your profile to continue.');
-  if (user?.status === 'suspended') throw fail(403, 'account_suspended', 'This account is suspended. Contact support@slid.gg if you think this is a mistake.');
+  if (user?.status === 'suspended') throw fail(403, 'account_suspended', 'This account is suspended. Visit /support if you think this is a mistake.');
   if (user?.status === 'deleted') throw fail(403, 'account_deleted', 'This account was deleted.');
   const isAdmin = token.admin === true;
   if (mode === 'admin' && !isAdmin) throw fail(403, 'forbidden', 'Administrator access required.');

@@ -41,7 +41,7 @@ const TOPICS = [
     h: 'I think my account was compromised',
     body: (
       <p>
-        Secure your Google account first. Then in slid open Settings → Security, sign out of all other sessions and choose “Report compromised account”. See <Link href="/legal/account-security" className="text-sky hover:underline">Account Security</Link>.
+        Secure your Google account first. Then in slid open Settings → Security, choose “Report compromised account” (this signs you out everywhere). See <Link href="/legal/account-security" className="text-sky hover:underline">Account Security</Link>.
       </p>
     ),
   },

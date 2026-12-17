@@ -237,7 +237,7 @@ function SecurityTab() {
     }
   }
 
-  const label: Record<string, string> = { sign_in: 'Signed in', sessions_revoked: 'Signed out of all sessions', compromise_reported: 'Compromise reported', username_changed: 'Username changed', suspended: 'Account suspended' };
+  const label: Record<string, string> = { account_created: 'Account created', sign_in: 'Signed in', sessions_revoked: 'Signed out everywhere' };
   return (
     <div className="space-y-4">
       <Section title="Sign-in methods" desc="slid requires Google sign-in plus a code sent to your phone on every new sign-in.">
@@ -263,7 +263,7 @@ function SecurityTab() {
       </Section>
       <Section title="Sessions" desc="Signs you out of slid on every device, including this one.">
         <Button variant="secondary" onClick={() => action('revoke_sessions')} loading={busy === 'revoke_sessions'}>
-          <LogOut className="h-4 w-4" /> Sign out of all other sessions
+          <LogOut className="h-4 w-4" /> Sign out everywhere
         </Button>
       </Section>
       <Section title="Recent account activity" desc="Locations are approximate (network prefix only).">
