@@ -1,351 +1,271 @@
 # slid
 
-slid is a free digital-collectibles game. Players open packs with published odds, build a
-collection, finish quests, trade and chat with friends, and post to a community feed. Everything
-runs on a free virtual currency, **Slid Coins**. Coins have no cash value: they can't be bought,
-redeemed or cashed out.
+slid is a free digital-collectibles game. Players open packs with published odds, build a collection, finish
+quests, trade and chat with friends, and post to a community feed. Everything runs on a free virtual currency,
+**Slid Coins**. Coins have no cash value: they can't be bought, redeemed or cashed out.
 
-- **Stack:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Framer Motion, Lucide.
-- **Firebase:** Authentication (Google + mandatory SMS multi-factor), Firestore and Storage. The server talks to Firebase through the Admin SDK.
-- **Tests:** Vitest. Integration tests run against the Firebase Emulator Suite.
-- **Optional:** a Google Apps Script web app collects anonymised reports into Sheets. It is never authoritative.
+## Architecture in one picture
 
----
+```
+ Browser                                   Google
+ ┌─────────────────────────┐   POST text/plain    ┌──────────────────────────────┐
+ │ dist/index.html         │ ───────────────────▶ │ Apps Script web app (gas/)   │
+ │ (HTML + CSS + JS only)  │   { path, body,      │  • verifies the Firebase ID  │
+ │                         │     token }          │    token on EVERY request    │
+ │ Firebase Auth (Google + │ ◀─────────────────── │  • all game logic, odds,     │
+ │ SMS MFA), read-only     │   { success, data }  │    coins, market, trades     │
+ │ Firestore listeners     │                      │  • the only writer to        │
+ └──────────┬──────────────┘                      │    Firestore / Storage meta  │
+            │ realtime reads (Security Rules)     └──────────────┬───────────────┘
+            ▼                                                    ▼
+        Firestore  ◀──────── REST + service account ─────────────┘
+```
+
+- **The website is static**: one `dist/index.html` with all HTML, CSS and JavaScript inlined (images are separate
+  files). It contains **no secrets** – only public Firebase web config and the backend URL.
+- **The backend is Google Apps Script**, kept in this repo and built from the same TypeScript the tests run:
+  `src/lib/server` + `src/app/api` (the endpoints) + `gas/src` (adapters) → `gas/dist/Code.js`.
+- **Firebase Auth** handles Google sign-in and mandatory SMS MFA. **Firestore** is the database. The browser can
+  only *read* a few things (its own profile, notifications, conversations, the public global-opens feed); every write
+  goes through the Apps Script backend.
+
+### "Encrypted and protected"? – the honest version
+
+Nothing shipped to a browser can be truly encrypted or hidden: anyone can open DevTools, so obfuscating or
+"encrypting" the HTML/JS would only be theatre (and breaks debugging). Protection here comes from **where the
+logic and secrets live**:
+
+| In the page (public by design) | In Apps Script (private) |
+|---|---|
+| Firebase web config, backend URL | Service-account key, feature flags (Script Properties) |
+| UI code | Odds, rolls, coin balances, ownership, market, trades, admin checks |
+| The user's own ID token | ID-token verification (RS256 signature, audience, issuer, expiry, revocation, MFA claim) |
+
+A user can read every line of the page and still cannot change a balance, an odds table, or another player's data.
 
 ## Contents
 
-1. [Features](#features)
-2. [How it's built](#how-its-built)
-3. [Run it locally (emulators)](#run-it-locally-emulators)
-4. [Set up Firebase for real (Google + SMS MFA)](#set-up-firebase-for-real-google--sms-mfa)
-5. [Environment variables](#environment-variables)
-6. [Deploy (Vercel / Replit)](#deploy)
-7. [Admins](#admins)
-8. [Legal feature flag: player-to-player transfers](#legal-feature-flag-player-to-player-transfers)
-9. [Google Sheets reporting and migrating from the Sheets backend](#google-sheets-reporting-and-migration)
-10. [Tests](#tests)
-11. [Security model](#security-model)
-12. [Troubleshooting](#troubleshooting)
-13. [Known limitations](#known-limitations)
-
----
+1. [Quick start (local, offline)](#quick-start-local-offline)
+2. [Deploy for real](#deploy-for-real)
+3. [Admins](#admins)
+4. [Legal feature flag: player-to-player transfers](#legal-feature-flag-player-to-player-transfers)
+5. [Tests](#tests)
+6. [Apps Script specifics (limits, latency, randomness)](#apps-script-specifics)
+7. [Security model](#security-model)
+8. [Migrating from the Sheets backend](#migrating-from-the-sheets-backend)
+9. [Troubleshooting](#troubleshooting)
+10. [Known limitations](#known-limitations)
 
 ## Features
 
-- **Packs.** The catalog has search, categories and sorting. Each pack page shows every item with its
-  exact odds and roll range, and offers x1/x2/x5/x10 opens plus a free demo. The opening reel is
-  cinematic, with different reveals per rarity. Two packs ship: **1% Lambo** (the original odds,
-  unchanged) and **PS5 Pro** (100 coins, 24 items).
-- **Global opens.** A real-time feed of everyone's pulls: a left rail on desktop and a ticker on
-  mobile. Players can hide themselves from it.
-- **Inventory.** Inspect collectibles with 3D tilt and flip, favorite them, track collections (undiscovered
-  items show as "?"), and pick a profile showcase.
-- **Progression.** Daily reward streaks, daily and weekly quests, achievements, XP and levels, cosmetic
-  unlocks, and leaderboards (daily, weekly, monthly, all-time).
-- **Social.**
-  - Profiles: badges, reputation, showcase and privacy controls.
-  - Friends: search by username or SLID ID, requests, block and report.
-  - Messages: real-time, friends-only, with typing indicators, read receipts, item attachments and anti-scam warnings.
-  - Notifications centre.
-  - Community feed: images, likes, threaded comments, shares, follows and moderation.
-- **Marketplace.** Priced in Slid Coins, with search and filters, saved searches, favorites, wishlists
-  with alerts, seller reviews and reputation. Purchases are atomic and charge a 5% coin fee, which is
-  removed from circulation.
-- **Trades.** Both players must confirm the same version of an offer, and any change resets both
-  confirmations. The exchange is atomic, offers expire after 72 hours, and completed trades can be
-  disputed.
-- **Account security.**
-  - Google sign-in, plus an SMS code on every new sign-in.
-  - Masked email and phone; changing the phone needs re-authentication.
-  - Sign out everywhere, view login activity, report a compromised account.
-  - Export your data or delete your account.
-- **Admin dashboard.**
-  - Overview, users (suspend or restrict) and the reports queue.
-  - Pack and odds editor with versioning.
-  - Quests, economy, market and disputes.
-  - Audit log.
-- **Legal drafts.** Terms, Privacy, Community Guidelines, Marketplace Rules, Trading Rules, Fairness &
-  Odds (rendered from the live catalog) and Account Security. Also Support, FAQ and About pages.
-- **Sound and motion.** Original synthesized sound effects with volume settings. The UI respects `prefers-reduced-motion`.
-- **SEO.** Sitemap, robots, per-page metadata, a generated Open Graph image and a 404 page.
+- **Packs.** Search, categories, sorting. Each pack page shows every item with its exact odds and roll range, and
+  offers x1/x2/x5/x10 opens plus a free demo. Two packs ship: **1% Lambo** (original odds, unchanged) and **PS5 Pro**
+  (100 coins, 24 items).
+- **Global opens.** A real-time feed of everyone's pulls (left rail on desktop, ticker on mobile). Players can hide themselves.
+- **Inventory**, **progression** (daily streaks, quests, achievements, XP, levels, leaderboards), **social** (profiles,
+  friends, real-time messages, notifications, community feed), **marketplace**, **trades**, **account security**,
+  an **admin dashboard** and draft **legal pages**.
 
-## How it's built
+## Quick start (local, offline)
 
-```
-Browser (Next.js client)                       Server (Next.js route handlers)
- ├─ Firebase Auth SDK: Google + SMS MFA         ├─ verifyIdToken(token, checkRevoked)
- ├─ Firestore listeners (read-only, by Rules):  │   + requires sign_in_second_factor = phone
- │   own user doc, notifications, messages,     ├─ Firestore Admin SDK transactions:
- │   global opens                               │   coins, inventory, packs, quests, market, trades
- └─ fetch('/api/…') with the ID token  ───────▶ ├─ rate limits, idempotency keys, audit logs
-                                                └─ optional reports → Apps Script → Sheets
-```
-
-- **The server is authoritative** for balances, ownership, rarity, outcomes, admin status and
-  timestamps. Browser code never writes to Firestore: Security Rules deny every client write, and
-  every change, typing indicators included, goes through the API.
-- **Odds** are whole numbers out of 1,000,000 (`src/lib/catalog.ts`). A pack can't be saved unless
-  its odds total exactly 1,000,000. Each opening draws `crypto.randomInt(1_000_000)` and maps it
-  cumulatively onto the items. Openings store the roll, the pack version and an odds hash.
-- **Code layout:**
-  - `src/lib/server/*`: server-only business logic.
-  - `src/app/api/**`: thin route handlers.
-  - `src/lib/*`: shared pure logic.
-  - `src/components/*`: UI.
-
-## Run it locally (emulators)
-
-You need Node 20+ (tested on 22). The Firebase emulators also need Java 11+.
+Needs Node 22+, Java (for the Firebase emulators) and `curl`.
 
 ```bash
 npm install
+cp .env.example .env.local        # then fill it in as shown below
 ```
+
+Local values for `.env.local` (emulators; no real Firebase project needed):
 
 ```bash
-cp .env.example .env.local
+VITE_FIREBASE_API_KEY=demo-api-key
+VITE_FIREBASE_AUTH_DOMAIN=demo-slid.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=demo-slid
+VITE_FIREBASE_STORAGE_BUCKET=demo-slid.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=1
+VITE_FIREBASE_APP_ID=1:1:web:1
+VITE_USE_FIREBASE_EMULATORS=true
+VITE_API_URL=http://127.0.0.1:8787
 ```
 
-In `.env.local`, uncomment the emulator block and set:
-
-```
-NEXT_PUBLIC_FIREBASE_API_KEY=demo-api-key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=demo-slid.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-slid
-NEXT_PUBLIC_FIREBASE_APP_ID=demo-app
-FIREBASE_PROJECT_ID=demo-slid
-```
-
-Then start the emulators in one terminal:
+Then run three processes:
 
 ```bash
-npm run emulators
+npm run emulators          # Firebase Auth / Firestore / Storage emulators
 ```
-
-And the app in another:
-
 ```bash
-npm run dev
+npm run build:gas && npm run dev:api   # the REAL backend bundle (gas/dist/Code.js) served locally
+```
+```bash
+npm run dev                # the site, http://localhost:5173
 ```
 
-Open http://localhost:3000. With emulators:
+`dev:api` loads the exact file you would paste into Apps Script into a bare V8 context with only Apps Script's
+globals, with `UrlFetchApp` implemented as a synchronous HTTP call. In emulator mode the Auth emulator never sends
+SMS – codes appear in the emulator UI (http://127.0.0.1:4000/auth) and logs.
 
-- **Google sign-in** opens the Auth emulator's account picker, where you can create a fake test account.
-- **No SMS is ever sent.** The verification code appears in the emulator UI (http://localhost:4000 →
-  Authentication) and in the emulator logs. The app shows a notice saying so.
-- The pack catalog and default quests are seeded into Firestore automatically on first use.
+## Deploy for real
 
-Emulator mode is refused when `VERCEL_ENV=production`.
+### 1. Firebase
 
-## Set up Firebase for real (Google + SMS MFA)
+SMS multi-factor needs **Firebase Authentication with Identity Platform** (Blaze plan; SMS is billed per message).
 
-SMS multi-factor needs **Firebase Authentication with Identity Platform**, which requires the
-Blaze (pay-as-you-go) plan. SMS messages are billed per message by Google.
-
-1. **Create a project** at https://console.firebase.google.com, then add a **Web app** and copy its
-   config into the `NEXT_PUBLIC_FIREBASE_*` variables.
-2. **Upgrade Authentication:** go to Authentication → Settings and choose *Upgrade to Firebase
-   Authentication with Identity Platform*.
-3. **Google provider:** go to Authentication → Sign-in method and enable **Google**. Set a
-   support email.
-4. **SMS multi-factor:** go to Authentication → Sign-in method → *Advanced* → **SMS Multi-factor
-   Authentication**, and enable it.
-5. **SMS region policy (recommended):** under Authentication → Settings → *SMS region policy*, allow only the
-   countries you serve. This limits SMS pumping fraud.
-6. **Authorized domains:** under Authentication → Settings → *Authorized domains*, add your production
-   domain, your Vercel preview domain and your Replit domain if you use one. `localhost` is there by
-   default.
-7. **Firestore:** create a database in production mode, then deploy the rules and indexes:
+1. Create a project at https://console.firebase.google.com, add a **Web app**, and keep its config.
+2. Authentication → Settings → *Upgrade to Firebase Authentication with Identity Platform*.
+3. Authentication → Sign-in method → enable **Google** (set a support email).
+4. Authentication → Sign-in method → *Advanced* → enable **SMS Multi-factor Authentication**.
+5. Recommended: Authentication → Settings → *SMS region policy* → allow only the countries you serve (limits SMS pumping fraud).
+6. Authentication → Settings → *Authorized domains* → add the domain that will serve `index.html`
+   (e.g. `youruser.github.io`). Google sign-in and reCAPTCHA won't work on an unlisted domain.
+7. Create Firestore (production mode) and enable Storage, then deploy rules and indexes:
    ```bash
    npx firebase deploy --only firestore:rules,firestore:indexes,storage --project your-project-id
    ```
-8. **Storage:** enable Cloud Storage. The same command deploys `storage.rules`. Post images go to
-   `posts/{uid}/…`; only the owner can write, with a 5 MB limit and images only.
-9. **Service account:** go to Project settings → Service accounts → *Generate new private key*.
-   Base64-encode the JSON and put it in `FIREBASE_SERVICE_ACCOUNT_BASE64` on the **server only**.
-   Then delete the downloaded file. Never commit it, and never prefix it with `NEXT_PUBLIC_`.
-10. **Test phone numbers (development only):** under Authentication → Sign-in method → Phone → *Phone
-    numbers for testing*, you can add fictional numbers with fixed codes. Use these only on
-    development or staging projects, never in production.
+8. Project settings → Service accounts → *Generate new private key* (used in step 2 below; delete the file afterwards).
+9. Test phone numbers (Authentication → Phone) are for development projects only – never production.
 
-### What sign-in looks like
+### 2. Backend (Apps Script)
 
-1. **Google.** Sign in with Google.
-2. **First time:** enter a phone number and tick the SMS consent box. A 6-digit code is sent, and
-   entering it enrolls the number as your second factor.
-3. **Every later sign-in:** Firebase asks for your enrolled factor and sends a code to your number,
-   shown masked, e.g. •••• 42. You can resend after a countdown or use a different enrolled number.
-4. **Setup still unfinished:** if you skip MFA setup, the API refuses every request with `mfa_required`
-   until it's done.
-5. **New players** then choose a username and avatar and accept the Terms.
+```bash
+npm run build:gas          # writes gas/dist/Code.js + appsscript.json
+```
 
-If the provider rejects a send (quota, invalid number, region blocked), the UI shows Firebase's
-error and never pretends a code was sent. If the Firebase config is missing, the app shows a setup
-screen listing the missing variables. There is no fallback or demo login.
+Either **paste** the two files into a new Apps Script project (Code.js → `Code.gs`; Project Settings → *Show
+"appsscript.json"* and paste that), or use [clasp](https://github.com/google/clasp):
 
-## Environment variables
+```bash
+npx clasp login
+cp .clasp.json.example .clasp.json     # put your scriptId in it
+npx clasp push
+```
 
-See `.env.example` for the full list with comments.
+Then in the Apps Script editor:
 
-| Variable | Where | Purpose |
-|---|---|---|
-| `NEXT_PUBLIC_FIREBASE_*` | browser | Public web config: identifiers, not secrets. |
-| `NEXT_PUBLIC_SITE_URL` | both | Canonical URLs, sitemap and Open Graph. |
-| `NEXT_PUBLIC_SUPPORT_EMAIL` | browser | Optional contact address on `/support`. |
-| `FIREBASE_SERVICE_ACCOUNT_BASE64` (or `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`) | **server only** | Admin SDK credentials. |
-| `FIREBASE_STORAGE_BUCKET` | server | Optional, if it differs from the public value. |
-| `CRON_SECRET` | server | Authorises `/api/cron/expire-trades`. Vercel sends it automatically. |
-| `APPS_SCRIPT_URL`, `APPS_SCRIPT_SECRET` | server | Optional reporting to Sheets. |
-| `SLID_ENABLE_P2P_TRANSFERS` | server | Legal feature flag. Default **off**. |
+1. **Project Settings → Script properties:** add the properties listed in `gas/script-properties.example`
+   (`FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_SERVICE_ACCOUNT`, `SLID_ENABLE_P2P_TRANSFERS=false`).
+2. **Run `installTriggers`** once (authorise when asked): it creates the daily trigger that expires stale trade offers.
+3. **Deploy → New deployment → Web app**, *Execute as: Me*, *Who has access: Anyone*. Copy the `/exec` URL.
+   (Anyone must be able to *call* it; every request is authenticated by the Firebase ID token it carries.)
+4. After changing code, **Deploy → Manage deployments → Edit → New version**; the `/exec` URL stays the same.
 
-## Deploy
+### 3. Site
 
-### Vercel
+Put the Firebase web config and the `/exec` URL in `.env.local` (see `.env.example`), then:
 
-1. Import the repository and add the environment variables (Production and Preview).
-2. Deploy. `vercel.json` registers a daily cron that expires old trades. Trades are also expired on
-   demand when a player opens their inventory or trade list, so the daily schedule works on the Hobby
-   plan.
-3. Add the deployment domain to Firebase **Authorized domains**.
+```bash
+npm run build              # → dist/index.html (+ images)
+```
 
-### Replit
-
-1. Import the repo and add the same variables under **Secrets**.
-2. Set the run command to build and start the app:
-   ```bash
-   npm install && npm run build && npm start
-   ```
-3. Add the `*.replit.app` (or custom) domain to Firebase Authorized domains.
-4. Replit has no built-in cron. Call `GET /api/cron/expire-trades` with
-   `Authorization: Bearer $CRON_SECRET` from any scheduler, or rely on on-demand expiry.
+Host `dist/` anywhere static: GitHub Pages (a manual *Deploy site* workflow is included – set the `VITE_*` repository
+variables and Pages source = GitHub Actions), Netlify, Cloudflare Pages, Firebase Hosting, S3… Routing uses the URL
+hash (`#/market`), so no server rewrites are needed. Add the final domain to Firebase *Authorized domains*.
 
 ## Admins
 
-Admin rights are a Firebase custom claim, and no web endpoint can grant them. From a trusted machine
-with the server credentials in your environment, run:
+Admin rights are a Firebase custom claim; no web endpoint can grant them. From a trusted machine with a service
+account (`FIREBASE_SERVICE_ACCOUNT_BASE64` or the individual fields in your shell – *not* in the site):
 
 ```bash
 npm run set-admin -- player@example.com
-```
-
-To remove the claim:
-
-```bash
 npm run set-admin -- <uid> --remove
 ```
 
-The user is signed out and gets the claim on their next sign-in. Admins must also have completed SMS
-MFA. Every admin action is written to `adminAuditLogs`.
+The user gets the claim on their next sign-in. Admins must also have completed SMS MFA. Every admin action is written
+to `adminAuditLogs`.
 
 ## Legal feature flag: player-to-player transfers
 
-Marketplace purchases and direct trades move items and coins between players. That raises legal
-questions (virtual-goods trading, consumer protection, gambling-adjacent rules) that vary by
-country. They are therefore behind a server flag, **`SLID_ENABLE_P2P_TRANSFERS`**:
+Marketplace purchases and direct trades move items and coins between players, which raises legal questions that vary
+by country. They are behind **`SLID_ENABLE_P2P_TRANSFERS`**:
 
-- **Off (default).**
-  - Players can browse the marketplace, create listings, and use favorites, wishlists and saved searches.
-  - They can build trades and check them in a sandbox that validates ownership but never locks or moves anything.
-  - The buy, send and accept endpoints return `feature_disabled`, and the UI says so.
-- **On.** Only when the variable is exactly `true`, set by an operator in the server environment
-  after legal review. It can't be changed from the admin dashboard or any API.
-
-## Google Sheets reporting and migration
-
-`apps-script/Code.gs` is now a **reporting sink only**:
-
-1. Bind it to a Sheet and run `setup()`.
-2. Add the script property `SLID_REPORT_SECRET`.
-3. Deploy it as a web app.
-4. Set `APPS_SCRIPT_URL` and `APPS_SCRIPT_SECRET` on the server.
-
-Pack openings are then appended to `Report_Openings`, with no user ids, emails or tokens.
-
-### Migrating from the Sheets backend
-
-The original backend stored users, coins and session tokens in Sheets. To carry players over:
-
-1. **Export.** In the old spreadsheet's Apps Script, add the new `Code.gs` and run
-   `exportLegacyUsers()`. It writes `legacy-users.json` to your Drive, with each Google account id
-   (`sub`), its coin balance and its items. No emails or usernames are included.
-2. **Check, then import.** Do a dry run first, then the real import:
-   ```bash
-   node scripts/import-legacy.mjs legacy-users.json --dry-run
-   ```
-   ```bash
-   node scripts/import-legacy.mjs legacy-users.json
-   ```
-3. **Clear old tokens.** Run `purgeLegacySessions()` to wipe the old session tokens.
-4. **Players claim automatically.** When a player signs in with the same Google account and creates
-   their profile, their balance (in place of the sign-up bonus) and their Lambo items are applied
-   once. The item ids `lego`, `ride`, `rev8`, `urus`, `hur` and `rev` are unchanged.
+- **Off (default):** players can browse the marketplace, create listings, use favourites/wishlists/saved searches, and
+  build trades in a sandbox that never moves anything. Buy/send/accept endpoints return `feature_disabled`.
+- **On:** only when the Script Property is exactly `true`, set by an operator in the Apps Script editor after legal
+  review. It can't be changed from the admin dashboard or any API, and nothing automated enables it.
 
 ## Tests
 
-Unit tests cover odds totals, the exact Lambo and PS5 Pro tables, roll mapping, images, moderation,
-levels, UTC periods and reputation:
-
 ```bash
-npm test
-```
-
-Integration tests start the emulators and call the real route handlers:
-
-```bash
-npm run test:integration
-```
-
-They cover auth/MFA enforcement, packs and idempotency, quests, social, market, trades and admin.
-
-Type-check:
-
-```bash
+npm test                    # unit tests + the bare-runtime simulation (needs the emulators for the latter)
+npm run test:integration    # starts the emulators, then runs everything
 npm run typecheck
 ```
 
-Integration tests use the Auth emulator. They **do not send real SMS**. Real SMS delivery has to be
-tested on a real Firebase project (see [Known limitations](#known-limitations)).
+What they prove:
+
+- **Unit:** odds/catalog/rules, and production ID-token verification (valid RS256 accepted; tampered payload, wrong key,
+  unsigned token, wrong audience/issuer, expiry, revocation all rejected).
+- **Integration (31):** the real server modules on the Apps Script adapters against the Firebase emulators – coins,
+  idempotency, parallel-open race, market, trades, social, admin, the feature flag.
+- **`gas/test/sim.test.ts`:** the **built** `gas/dist/Code.js` runs inside a bare V8 context with only Apps Script's
+  globals (no Buffer, URL, fetch, timers…), proving `doPost` completes synchronously and nothing needs Node.
+
+## Apps Script specifics
+
+- **Latency.** Each request costs several Firestore REST round-trips; expect roughly 0.5–2 s per call, more on a cold
+  start. The site caches signed-out reads briefly. Real-time features (global opens, messages, unread counts) use
+  Firestore listeners directly, so they stay instant.
+- **Quotas.** Consumer accounts have daily limits on URL-fetch calls and execution time, and ~30 concurrent executions.
+  A Google Workspace account has much higher limits. Heavy launches may need a different host for the same code.
+- **How the existing server code runs there.** `gas/build.mjs` bundles `src/lib/server` and `src/app/api` into one file
+  and swaps the Node/Admin-SDK pieces for adapters in `gas/src`: a Firestore REST client (with real server-side
+  transactions retried on contention), Identity Toolkit/Storage REST calls, RS256 verification, and a synchronous
+  `Promise` (Apps Script has no event loop, and `UrlFetchApp` is synchronous).
+- **Randomness.** Pack rolls use rejection sampling over bytes from `Utilities.getUuid()`. Apps Script documents no
+  CSPRNG; `getUuid()` is a v4 UUID that Google's runtime builds from Java's `SecureRandom`, but that is not a published
+  guarantee. If you need a documented guarantee, move rolls to a host with one.
+- **No IP or headers.** Apps Script web apps can't see headers or IPs. The page sends its User-Agent and a random
+  per-browser id in the request body; "login activity" therefore has no IP prefix, and signed-out demo rolls are
+  rate-limited per browser id (which a determined user can rotate – demo rolls award nothing).
+- **Secrets** live only in Script Properties (and CacheService for a short-lived Google access token). Nothing secret is
+  ever written to Sheets.
 
 ## Security model
 
-- **ID tokens** are verified on every API call with revocation checks. The server requires the
-  `google.com` provider and a completed phone second factor, and checks account status (suspended
-  accounts are refused).
-- **Secrets stay on the server.** The Admin SDK credentials never reach the browser. Passwords, OTP
-  codes, tokens and phone numbers are never stored in Firestore or Sheets; phone numbers live only in
-  Firebase Auth.
-- **Writes are transactional.** Each one reads everything first, then writes. Purchases recheck the
-  price; trades require matching revisions; items are locked while listed or offered.
-- **Idempotency.** Pack opens, listings, purchases and trade creation take a `requestId`, so a retry
-  after a network error can't double-charge.
-- **Rate limits** are kept in Firestore per user and action.
+- **ID tokens** are verified on every call: RS256 signature against Google's keys, audience, issuer, expiry, and
+  revocation (so "sign out everywhere" and suspensions apply immediately). The backend requires the `google.com`
+  provider **and** a completed phone second factor, then checks account status.
+- **Browser is untrusted.** Balances, ownership, rarity, prices, outcomes, timestamps and admin status are decided
+  server-side. Firestore Security Rules make the browser read-only for everything sensitive.
+- **Writes are transactional;** idempotency keys (`requestId`) make retries safe; rate limits live in Firestore.
 - **Moderation.** A server-side filter blocks real-money, crypto, contact-detail and link spam.
-  Reports include content snapshots, and moderators work from the admin queue.
-- **Privacy.** Other players never see emails or phone numbers. Profile, inventory, activity,
-  wishlist and live-feed visibility are user-controlled.
+- **Privacy.** Other players never see emails or phone numbers (phone numbers live only in Firebase Auth).
+- **No fake auth.** If Firebase config is missing the page shows a setup error; a rejected SMS is shown as rejected.
+
+## Migrating from the Sheets backend
+
+The original backend stored users, coins and session tokens in Sheets.
+
+1. In the OLD spreadsheet's Apps Script, add `gas/legacy/ExportLegacyPlayers.gs` and run `exportLegacyUsers()`
+   (writes `legacy-users.json` to Drive: Google `sub`, coins, items – no emails or usernames).
+2. Dry-run, then import (needs service-account credentials in your shell):
+   ```bash
+   node scripts/import-legacy.mjs legacy-users.json --dry-run
+   node scripts/import-legacy.mjs legacy-users.json
+   ```
+3. Run `purgeLegacySessions()` to wipe the old session tokens.
+4. Players claim automatically when they sign in with the same Google account and create their profile.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| "Firebase is not configured" screen | Set the `NEXT_PUBLIC_FIREBASE_*` variables and restart. |
-| `auth/operation-not-allowed` when sending a code | Enable SMS multi-factor and upgrade to Identity Platform (steps 2 and 4). |
-| `auth/unauthorized-domain` | Add the domain to Authorized domains. |
-| `auth/invalid-app-credential` / reCAPTCHA errors | Check the domain is authorised, and that ad blockers aren't blocking `www.google.com/recaptcha`. |
-| `auth/too-many-requests` / `auth/quota-exceeded` | Firebase throttled SMS for that number or project. Wait, or raise the quota. |
-| No SMS arrives | Check the SMS region policy, the number format (E.164) and carrier filtering. Test with a real phone on a real project. |
-| API returns `mfa_required` | The account hasn't finished phone enrollment. Sign in again and complete it. |
-| API returns 500 with "Firebase Admin is not configured" | Server credentials are missing. See [Environment variables](#environment-variables). |
-| Firestore "requires an index" | Run `npx firebase deploy --only firestore:indexes`. |
+| "The slid backend is not configured" | Set `VITE_API_URL` and rebuild. |
+| Every call fails with a network error | The web app must be deployed with *Who has access: Anyone*; re-deploy a new version after code changes. |
+| `server_not_configured` | A Script Property is missing – compare with `gas/script-properties.example`. |
+| `invalid_token` on every call | `FIREBASE_PROJECT_ID` doesn't match the web config's project. |
+| `auth/unauthorized-domain` | Add the site's domain to Firebase *Authorized domains*. |
+| `auth/operation-not-allowed` sending a code | Enable SMS MFA and upgrade to Identity Platform. |
+| `mfa_required` | The account hasn't finished phone enrolment; sign in again and complete it. |
+| Firestore "requires an index" | `npx firebase deploy --only firestore:indexes`. |
+| Slow first request | Apps Script cold start; later calls are faster. |
 
 ## Known limitations
 
-- **Real SMS has not been verified.** The SMS MFA flow was built against the Firebase JS SDK and tested
-  end-to-end only with the Auth emulator, which doesn't send texts. Before launch, confirm delivery
-  with real phones on your Firebase project.
-- **Real Google OAuth needs your project.** Only the emulator's Google flow was exercised.
-- **Marketplace search** filters in memory over the 500 most recent active listings. Use a search
-  index (Algolia, Typesense, or Firestore vector/full-text options) before large scale.
-- **Image licensing.** See `docs/CREDITS.md`. Game box art comes from Wikipedia's non-free media and
-  needs review or replacement before launch.
+- **Real SMS and the real Google OAuth popup are unverified.** Everything was exercised end-to-end only against the Firebase
+  emulators (which don't send texts); the Apps Script bundle was exercised in a faithful simulation, **not on Google's
+  runtime**. Do a real-phone, real-project pass before launch.
+- **Marketplace search** filters in memory over the 500 most recent active listings; add a search index before scale.
+- **Image licensing.** See `docs/CREDITS.md`; game box art from Wikipedia's non-free media needs review before launch.
 - **Legal pages are drafts** and need review by a lawyer for your jurisdictions.
 - **Pack art.** The 1% Lambo pack art is a placeholder.

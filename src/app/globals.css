@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@source '../../src';
+@source '../../web';
 
 @theme {
   --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;

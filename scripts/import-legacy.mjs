@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Imports legacy-users.json (from apps-script/Code.gs → exportLegacyUsers) into Firestore
+ * Imports legacy-users.json (from gas/legacy/ExportLegacyPlayers.gs → exportLegacyUsers) into Firestore
  * `legacyUsers/{googleSub}`. A player's balance and items are applied once, when they create
  * their profile in the new slid with the same Google account (see src/lib/server/account.ts).
  *

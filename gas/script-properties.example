@@ -1,0 +1,17 @@
+# Apps Script editor → Project Settings → Script properties. These are the backend's ONLY secrets and settings.
+# They are never in the page, never in git, never in Sheets. (This file documents them; it is not read by anything.)
+
+FIREBASE_PROJECT_ID=your-project
+FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+
+# The whole service-account JSON (Firebase console → Project settings → Service accounts → Generate new private key).
+# Paste it as ONE value, then delete the downloaded file. Needs Firestore, Identity Toolkit (Firebase Auth admin) and
+# Storage access (the "Firebase Admin SDK" service account has all three).
+FIREBASE_SERVICE_ACCOUNT={"type":"service_account", ...}
+
+# Player-to-player purchases and trades. OFF unless this is exactly "true". Only you, in this editor, can change it:
+# there is no API or admin-dashboard control for it. Turn it on only after legal review.
+SLID_ENABLE_P2P_TRANSFERS=false
+
+# Optional operational reporting (non-personal fields) to a Google Sheet that has a tab named "events".
+# REPORT_SHEET_ID=

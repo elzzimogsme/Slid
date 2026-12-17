@@ -13,7 +13,7 @@ export async function GET() {
       firebaseAdmin: isConfigured(),
       emulators: !!process.env.FIRESTORE_EMULATOR_HOST,
       p2pTransfers: p2pEnabled(),
-      appsScriptReporting: !!(process.env.APPS_SCRIPT_URL && process.env.APPS_SCRIPT_SECRET),
+      sheetsReporting: !!process.env.REPORT_SHEET_ID,
     },
     message: 'slid api',
   });
