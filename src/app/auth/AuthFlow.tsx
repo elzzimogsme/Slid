@@ -281,7 +281,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="relative flex h-full flex-col items-center justify-center p-12">
           <div className="relative flex items-end">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={asset('/packs/lambo.svg')} alt="" className="relative z-0 w-48 -rotate-12 translate-x-10 opacity-80 animate-float [animation-delay:-2s]" />
+            <img src={asset('/packs/lambo.webp')} alt="" className="relative z-0 w-48 -rotate-12 translate-x-10 opacity-80 animate-float [animation-delay:-2s]" />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={asset('/packs/ps5-pro.webp')} alt="" className="relative z-10 w-60 animate-float drop-shadow-[0_30px_60px_rgba(47,123,255,0.45)]" />
           </div>
