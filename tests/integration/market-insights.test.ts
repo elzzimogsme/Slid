@@ -14,6 +14,7 @@ import * as home from '@/app/api/market/route';
 import * as flags from '@/app/api/admin/market/flags/route';
 import * as flag from '@/app/api/admin/market/flags/[id]/route';
 import * as overview from '@/app/api/admin/market/overview/route';
+import * as offers from '@/app/api/market/offers/route';
 
 type P = Awaited<ReturnType<typeof player>>;
 const db = () => adminDb();
@@ -153,6 +154,18 @@ describe('market estimates, dashboards and the admin flag queue', () => {
     for (const k of ['totals', 'hotOffers', 'movers', 'mostTraded', 'highestValue', 'recentlySold']) expect(h).toHaveProperty(k);
     expect(h.mostTraded.some((p: { itemId: string }) => p.itemId === itemId)).toBe(true);
     expect(h.totals.sales7d).toBeGreaterThanOrEqual(3);
+  });
+
+  it('blocks buying or making an offer on your own listing, with no coins or items moved', async () => {
+    process.env.SLID_ENABLE_P2P_TRANSFERS = 'true';
+    const o = await openOne(seller);
+    const id = await list(seller, o.inventoryId, 200);
+    const before = (await db().collection('users').doc(seller.uid).get()).data()!.coins;
+    expect((await call(buy.POST, { token: seller.idToken, params: { id }, body: { price: 200, requestId: rid() } })).error).toBe('own_listing');
+    expect((await call(offers.POST, { token: seller.idToken, body: { listingId: id, amount: 150, requestId: rid() } })).error).toBe('own_listing');
+    expect((await db().collection('users').doc(seller.uid).get()).data()!.coins).toBe(before);
+    expect((await db().collection('marketListings').doc(id).get()).data()!.status).toBe('active');
+    expect((await db().collection('inventory').doc(o.inventoryId).get()).data()!.uid).toBe(seller.uid);
   });
 
   it('lets only admins review a flagged sale, with a note, and put it back into the estimate', async () => {
