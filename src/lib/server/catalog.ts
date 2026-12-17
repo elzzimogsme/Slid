@@ -27,6 +27,9 @@ export function ensureSeeded(): Promise<void> {
     seeded = (async () => {
       const db = adminDb();
       const marker = db.collection('config').doc('seed');
+      // Cheap read first: on Apps Script every request starts cold, so avoid a transaction when already seeded.
+      const existing = await marker.get();
+      if (existing.exists && existing.data()!.packs >= 1) return;
       await db.runTransaction(async (tx) => {
         const m = await tx.get(marker);
         if (m.exists && m.data()!.packs >= 1) return;
